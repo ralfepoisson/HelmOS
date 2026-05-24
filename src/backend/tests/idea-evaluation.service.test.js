@@ -213,6 +213,51 @@ test("validateIdeaEvaluationOutput parses a valid refine response", () => {
   assert.equal(validation.data.evaluation_summary.blocking_issue.length > 0, true);
 });
 
+test("validateIdeaEvaluationOutput allows an empty early monetization string when the evaluator marks monetization as weak", () => {
+  const validation = validateIdeaEvaluationOutput(
+    JSON.stringify(
+      buildValidEvaluationOutput({
+        evaluation_overview: {
+          decision: {
+            label: "Needs refinement",
+            tone: "warning",
+            reason: "The monetisation path is still not concrete enough.",
+            next_best_action: "Clarify the first paid wedge before promotion.",
+          },
+          readiness: {
+            label: "Medium",
+            reason: "The product direction is coherent but the commercial path is incomplete.",
+          },
+        },
+        early_monetization_idea: {
+          content: "",
+          status: {
+            label: "Weak",
+            tone: "warning",
+            agent_confidence: "medium",
+            explanation: "The evaluator could not justify a real early monetisation wedge yet.",
+          },
+        },
+        evaluation_summary: {
+          strongest_aspect: "The problem and customer are still coherent.",
+          biggest_risk: "The commercial path is still underspecified.",
+          blocking_issue: "The first paid wedge remains unclear.",
+          recommended_action: "needs_refinement",
+          recommended_action_reason: "Refine the commercial mechanism before promotion.",
+          duplicate_risk: {
+            label: "Low",
+            explanation: "No close overlap appears in the provided comparison set.",
+          },
+        },
+      }),
+    ),
+  );
+
+  assert.equal(validation.success, true);
+  assert.equal(validation.data.early_monetization_idea.content, "");
+  assert.equal(validation.data.normalizedDecision, "refine");
+});
+
 test("validateIdeaEvaluationOutput parses a valid reject response", () => {
   const validation = validateIdeaEvaluationOutput(
     JSON.stringify(
@@ -454,6 +499,112 @@ test("runIdeaEvaluationPass records refine loop state without promoting the cand
   assert.equal(logs.some((entry) => entry.event === "idea_evaluation_refine_requested"), true);
 });
 
+test("runIdeaEvaluationPass rejects a redirected candidate instead of requesting another refinement loop", async () => {
+  const candidate = buildEvaluationCandidate({
+    redirectedByIdeaEvaluator: true,
+    redirectedByIdeaEvaluatorAt: new Date("2026-04-06T09:20:00Z"),
+  });
+  const candidates = new Map([[candidate.id, { ...candidate }]]);
+  const logs = [];
+
+  const prisma = {
+    ideaCandidate: {
+      async findMany() {
+        return Array.from(candidates.values());
+      },
+      async updateMany({ where, data }) {
+        Object.assign(candidates.get(where.id), data);
+        return { count: 1 };
+      },
+      async findUnique({ where }) {
+        return candidates.get(where.id);
+      },
+      async update({ where, data }) {
+        Object.assign(candidates.get(where.id), data);
+        return candidates.get(where.id);
+      },
+    },
+    curatedOpportunity: {
+      async findUnique() {
+        return null;
+      },
+      async create() {
+        throw new Error("should not create curated opportunities when rejecting a redirected candidate");
+      },
+    },
+    agentDefinition: {
+      async findMany() {
+        return [{ key: "idea_evaluation", active: true, updatedAt: new Date() }];
+      },
+    },
+    logEntry: {
+      async create({ data }) {
+        logs.push(data);
+        return data;
+      },
+    },
+    async $transaction(callback) {
+      return callback(this);
+    },
+  };
+
+  const agentGatewayClient = {
+    async getAdminSnapshot() {
+      return { status: "online", agents: [{ key: "idea_evaluation" }] };
+    },
+    async startRun() {
+      return { id: "run-1" };
+    },
+    async waitForRunCompletion() {
+      return {
+        id: "run-1",
+        status: "completed",
+        normalized_output: buildValidEvaluationOutput({
+          evaluation_overview: {
+            decision: {
+              label: "Needs refinement",
+              tone: "warning",
+              reason: "The monetisation path is still too weak.",
+              next_best_action: "Clarify the first payer and pricing trigger.",
+            },
+            readiness: {
+              label: "Medium",
+              reason: "The idea is promising but not promotion-ready yet.",
+            },
+          },
+          evaluation_summary: {
+            strongest_aspect: "The workflow pain is concrete.",
+            biggest_risk: "The commercial path is underspecified.",
+            blocking_issue: "It is not yet clear who pays first and what they pay for.",
+            recommended_action: "return_for_refinement",
+            recommended_action_reason: "Resolve the first monetisation wedge before promotion.",
+            duplicate_risk: {
+              label: "Low",
+              explanation: "No close overlap is visible.",
+            },
+          },
+        }),
+      };
+    },
+  };
+
+  const result = await runIdeaEvaluationPass(prisma, agentGatewayClient, {
+    ownerUserId: "user-1",
+    batchSize: 1,
+  });
+
+  assert.equal(result.completedCount, 1);
+  assert.equal(result.refinedCount, 0);
+  assert.equal(result.rejectedCount, 1);
+  assert.equal(candidates.get(candidate.id).workflowState, "REJECTED");
+  assert.equal(candidates.get(candidate.id).evaluationDecision, "REJECT");
+  assert.match(
+    candidates.get(candidate.id).evaluationDecisionReason,
+    /already been redirected for refinement/i,
+  );
+  assert.equal(logs.some((entry) => entry.event === "idea_evaluation_rejected"), true);
+});
+
 test("runIdeaEvaluationPass records reject logic and preserves duplicate-risk output", async () => {
   const candidate = buildEvaluationCandidate();
   const candidates = new Map([[candidate.id, { ...candidate }]]);
@@ -552,4 +703,3 @@ test("runIdeaEvaluationPass records reject logic and preserves duplicate-risk ou
   assert.equal(candidates.get(candidate.id).evaluationDuplicateRiskLabel, "High");
   assert.equal(logs.some((entry) => entry.event === "idea_evaluation_rejected"), true);
 });
-

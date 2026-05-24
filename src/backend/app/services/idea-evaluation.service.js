@@ -220,6 +220,47 @@ function mapDecisionToWorkflowState(decision) {
   }
 }
 
+function hasAlreadyBeenRedirectedByIdeaEvaluator(ideaCandidate) {
+  return Boolean(ideaCandidate?.redirectedByIdeaEvaluator);
+}
+
+function applyRefinementLoopGuard(ideaCandidate, validation) {
+  if (!validation?.data) {
+    return {
+      decision: null,
+      redirectedByIdeaEvaluator: hasAlreadyBeenRedirectedByIdeaEvaluator(ideaCandidate),
+      redirectedByIdeaEvaluatorAt: ideaCandidate?.redirectedByIdeaEvaluatorAt ?? null,
+    };
+  }
+
+  if (validation.data.normalizedDecision !== "refine") {
+    return {
+      decision: validation.data.normalizedDecision,
+      redirectedByIdeaEvaluator: hasAlreadyBeenRedirectedByIdeaEvaluator(ideaCandidate),
+      redirectedByIdeaEvaluatorAt: ideaCandidate?.redirectedByIdeaEvaluatorAt ?? null,
+    };
+  }
+
+  if (hasAlreadyBeenRedirectedByIdeaEvaluator(ideaCandidate)) {
+    return {
+      decision: "reject",
+      redirectedByIdeaEvaluator: true,
+      redirectedByIdeaEvaluatorAt: ideaCandidate?.redirectedByIdeaEvaluatorAt ?? null,
+      forcedRejectionReason:
+        "This candidate has already been redirected for refinement once and still does not meet the evaluation bar.",
+      forcedNextBestAction: "Reject this candidate and preserve the evaluation record for audit and recombination.",
+      forcedRecommendedActionReason:
+        "A second refinement loop is not allowed for candidates that have already been redirected by the Idea Evaluator.",
+    };
+  }
+
+  return {
+    decision: "refine",
+    redirectedByIdeaEvaluator: true,
+    redirectedByIdeaEvaluatorAt: ideaCandidate?.redirectedByIdeaEvaluatorAt ?? new Date(),
+  };
+}
+
 function buildIdeaEvaluationPrompt(
   ideaCandidate,
   curatedOpportunities = [],
@@ -250,6 +291,10 @@ function buildIdeaEvaluationPrompt(
       agent_confidence: ideaCandidate?.agentConfidence ?? "",
       explanation: ideaCandidate?.statusExplanation ?? "",
     },
+    refinement_loop: {
+      redirected_by_idea_evaluator: Boolean(ideaCandidate?.redirectedByIdeaEvaluator),
+      redirected_by_idea_evaluator_at: ideaCandidate?.redirectedByIdeaEvaluatorAt ?? null,
+    },
   };
 
   const duplicateCheckContext = (Array.isArray(curatedOpportunities) ? curatedOpportunities : []).map((entry) => ({
@@ -270,6 +315,7 @@ function buildIdeaEvaluationPrompt(
     "Evaluate exactly one refined idea candidate.",
     "Be strict: this is the final quality gate before downstream strategy work.",
     "If the idea is not ready, identify the single highest-impact blocker and the minimum next action.",
+    "If the candidate was already redirected back to Idea Refinement once, do not recommend another refinement loop.",
     "",
     "Idea candidate payload:",
     JSON.stringify(candidateContext, null, 2),
@@ -364,7 +410,6 @@ function validateIdeaEvaluationOutput(output) {
     ["value_proposition", "content"],
     ["product_service_description", "content"],
     ["differentiation", "content"],
-    ["early_monetization_idea", "content"],
     ["evaluation_summary", "strongest_aspect"],
     ["evaluation_summary", "biggest_risk"],
     ["evaluation_summary", "recommended_action"],
@@ -793,7 +838,8 @@ async function persistIdeaEvaluationSuccess({
   validation,
   gatewaySummary,
 }) {
-  const decision = validation.data.normalizedDecision;
+  const guardedDecision = applyRefinementLoopGuard(ideaCandidate, validation);
+  const decision = guardedDecision.decision;
   const workflowState = mapDecisionToWorkflowState(decision);
   const completedAt = new Date();
   const candidatePayload = {
@@ -801,10 +847,15 @@ async function persistIdeaEvaluationSuccess({
     evaluationStatus: "COMPLETED",
     evaluationDecision: decision.toUpperCase(),
     evaluationDecisionReason:
-      validation.data.evaluation_overview.decision.reason ?? validation.data.evaluation_summary.recommended_action_reason,
+      guardedDecision.forcedRejectionReason ??
+      validation.data.evaluation_overview.decision.reason ??
+      validation.data.evaluation_summary.recommended_action_reason,
     evaluationNextBestAction:
-      validation.data.evaluation_overview.decision.next_best_action ?? validation.data.reply_to_user.content,
-    evaluationRecommendedActionReason: validation.data.evaluation_summary.recommended_action_reason,
+      guardedDecision.forcedNextBestAction ??
+      validation.data.evaluation_overview.decision.next_best_action ??
+      validation.data.reply_to_user.content,
+    evaluationRecommendedActionReason:
+      guardedDecision.forcedRecommendedActionReason ?? validation.data.evaluation_summary.recommended_action_reason,
     evaluationReadinessLabel: validation.data.evaluation_overview.readiness.label,
     evaluationBlockingIssue: validation.data.evaluation_summary.blocking_issue ?? "",
     evaluationStrongestAspect: validation.data.evaluation_summary.strongest_aspect,
@@ -812,6 +863,8 @@ async function persistIdeaEvaluationSuccess({
     evaluationDuplicateRiskLabel: validation.data.evaluation_summary.duplicate_risk.label,
     evaluationDuplicateRiskExplanation: validation.data.evaluation_summary.duplicate_risk.explanation,
     evaluationPayloadJson: validation.rawCandidate ?? validation.data,
+    redirectedByIdeaEvaluator: guardedDecision.redirectedByIdeaEvaluator,
+    redirectedByIdeaEvaluatorAt: guardedDecision.redirectedByIdeaEvaluatorAt,
     evaluationCompletedAt: completedAt,
     evaluationFailedAt: null,
     latestEvaluationGatewayRunId: gatewaySummary?.id ?? null,
@@ -1231,4 +1284,3 @@ module.exports = {
   runIdeaEvaluationStage,
   validateIdeaEvaluationOutput,
 };
-
