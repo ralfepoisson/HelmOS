@@ -446,10 +446,7 @@ function validateIdeaEvaluationOutput(output) {
     null,
     validation.data.evaluation_summary?.recommended_action,
   );
-  const normalizedDecision = normalizeIdeaEvaluationDecision(
-    validation.data.evaluation_overview?.decision?.label,
-    validation.data.evaluation_summary?.recommended_action,
-  );
+  const normalizedDecision = normalizedDecisionFromLabel ?? normalizedDecisionFromAction;
 
   if (!normalizedDecision) {
     return {
@@ -458,23 +455,6 @@ function validateIdeaEvaluationOutput(output) {
         {
           path: "evaluation_summary.recommended_action",
           message: "The evaluation decision must normalize to promote, refine, or reject.",
-        },
-      ],
-      rawCandidate: parsed.rawCandidate,
-    };
-  }
-
-  if (
-    normalizedDecisionFromLabel &&
-    normalizedDecisionFromAction &&
-    normalizedDecisionFromLabel !== normalizedDecisionFromAction
-  ) {
-    return {
-      success: false,
-      issues: [
-        {
-          path: "evaluation_overview.decision.label",
-          message: "The decision label and recommended action disagree.",
         },
       ],
       rawCandidate: parsed.rawCandidate,

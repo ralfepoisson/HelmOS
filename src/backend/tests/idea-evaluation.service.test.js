@@ -258,6 +258,42 @@ test("validateIdeaEvaluationOutput allows an empty early monetization string whe
   assert.equal(validation.data.normalizedDecision, "refine");
 });
 
+test("validateIdeaEvaluationOutput accepts a normalized decision label even when recommended_action is verbose prose", () => {
+  const validation = validateIdeaEvaluationOutput(
+    JSON.stringify(
+      buildValidEvaluationOutput({
+        evaluation_overview: {
+          decision: {
+            label: "Reject",
+            tone: "danger",
+            reason: "The concept is too broad and the wedge is still unclear.",
+            next_best_action: "Do not advance this candidate.",
+          },
+          readiness: {
+            label: "Low",
+            reason: "The idea is not differentiated enough to promote.",
+          },
+        },
+        evaluation_summary: {
+          strongest_aspect: "The underlying workflow pain is at least plausible.",
+          biggest_risk: "The concept remains too generic to earn conviction.",
+          blocking_issue: "The offer does not establish a sharp enough commercial wedge.",
+          recommended_action: "Do not advance this candidate until a real wedge exists.",
+          recommended_action_reason: "A broad automation claim is not enough for promotion.",
+          duplicate_risk: {
+            label: "Medium",
+            explanation: "The concept overlaps with several generic workflow-automation ideas.",
+          },
+        },
+      }),
+    ),
+  );
+
+  assert.equal(validation.success, true);
+  assert.equal(validation.data.normalizedDecision, "reject");
+  assert.equal(validation.data.evaluation_summary.recommended_action, "reject");
+});
+
 test("validateIdeaEvaluationOutput parses a valid reject response", () => {
   const validation = validateIdeaEvaluationOutput(
     JSON.stringify(
