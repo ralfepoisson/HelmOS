@@ -10,10 +10,10 @@ from app.models.enums import RunStatus
 class AgentRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Represents a single execution attempt within a session."""
 
-    __tablename__ = "agent_runs"
+    __tablename__ = "gateway_agent_runs"
 
-    session_id: Mapped[str] = mapped_column(ForeignKey("sessions.id"), index=True, nullable=False)
-    parent_run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"), nullable=True)
+    session_id: Mapped[str] = mapped_column(ForeignKey("gateway_sessions.id"), index=True, nullable=False)
+    parent_run_id: Mapped[str | None] = mapped_column(ForeignKey("gateway_agent_runs.id"), nullable=True)
     status: Mapped[RunStatus] = mapped_column(
         Enum(RunStatus, name="run_status"),
         default=RunStatus.PENDING,
@@ -29,7 +29,7 @@ class AgentRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     checkpoint_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     current_checkpoint_id: Mapped[str | None] = mapped_column(
-        ForeignKey("agent_checkpoints.id"),
+        ForeignKey("gateway_agent_checkpoints.id"),
         nullable=True,
     )
 

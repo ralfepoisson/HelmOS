@@ -16,6 +16,67 @@ const DEFAULT_AGENT_IDENTITY_PATH = path.resolve(
   __dirname,
   "../../../../docs/agents/proto-idea_agent.md",
 );
+const DEFAULT_PROTO_IDEA_PROMPT_VERSION = "0.1.0";
+const DEFAULT_PROTO_IDEA_PROMPT_TEMPLATE = "{prompt}";
+const DEFAULT_PROTO_IDEA_OUTPUT_FORMAT = Object.freeze({
+  reply_to_user: {
+    content: "",
+  },
+  source_analysis: {
+    source_id: "",
+    source_type: "",
+    source_title: "",
+    summary: "",
+    primary_signals: [""],
+    observed_problems_or_needs: [""],
+    inferred_patterns: [""],
+    overall_signal_strength: {
+      label: "Strong",
+      tone: "success",
+      agent_confidence: "high",
+      explanation: "",
+    },
+  },
+  proto_idea_overview: {
+    extraction_readiness: {
+      label: "",
+      reason: "",
+      next_best_action: "",
+    },
+    extraction_notes: "",
+  },
+  proto_ideas: [
+    {
+      proto_idea_id: "",
+      title: "",
+      source_grounding: {
+        explicit_signals: [""],
+        inferred_from_source: [""],
+      },
+      problem_statement: "",
+      target_customer: "",
+      opportunity_hypothesis: "",
+      why_it_matters: "",
+      opportunity_type: "",
+      assumptions: [""],
+      open_questions: [""],
+      status: {
+        label: "Promising",
+        tone: "success",
+        agent_confidence: "medium",
+        explanation: "",
+      },
+      ui_hints: {
+        highlight: false,
+        needs_attention: false,
+      },
+    },
+  ],
+  deduplication_notes: {
+    potential_overlap_detected: false,
+    explanation: "",
+  },
+});
 const DEFAULT_POLICY_PROFILE = "default";
 const DEFAULT_EXTRACTION_POLICY = Object.freeze({
   profileName: DEFAULT_POLICY_PROFILE,
@@ -112,6 +173,60 @@ function loadProtoIdeaAgentIdentity(identityPath = DEFAULT_AGENT_IDENTITY_PATH) 
   } catch {
     return "";
   }
+}
+
+function buildDefaultProtoIdeaSystemPrompt(agentIdentityMarkdown = loadProtoIdeaAgentIdentity()) {
+  const trimmedIdentity = typeof agentIdentityMarkdown === "string" ? agentIdentityMarkdown.trim() : "";
+  if (trimmedIdentity) {
+    return trimmedIdentity;
+  }
+
+  return [
+    "You are the HelmOS Proto-Idea Agent.",
+    "Process exactly one source artefact and extract all grounded proto-ideas.",
+    "Return valid JSON only.",
+    "Do not wrap the response in markdown code fences.",
+    "Ensure the response matches the proto-idea extraction schema.",
+  ].join("\n");
+}
+
+function buildDefaultProtoIdeaPromptConfig(agentKey, agentIdentityMarkdown = loadProtoIdeaAgentIdentity()) {
+  return {
+    key: `${agentKey}.default`,
+    version: DEFAULT_PROTO_IDEA_PROMPT_VERSION,
+    promptTemplate: DEFAULT_PROTO_IDEA_PROMPT_TEMPLATE,
+    configJson: {
+      system_prompt: buildDefaultProtoIdeaSystemPrompt(agentIdentityMarkdown),
+      artifact_kind: "proto_idea",
+      fallback_template: DEFAULT_PROTO_IDEA_PROMPT_TEMPLATE,
+      promptSections: {
+        outputFormat: JSON.stringify(DEFAULT_PROTO_IDEA_OUTPUT_FORMAT, null, 2),
+      },
+    },
+    active: true,
+  };
+}
+
+function hasHealthyProtoIdeaPromptConfig(promptConfig) {
+  if (!promptConfig || typeof promptConfig !== "object") {
+    return false;
+  }
+
+  const promptTemplate = typeof promptConfig.promptTemplate === "string" ? promptConfig.promptTemplate.trim() : "";
+  const systemPrompt =
+    typeof promptConfig?.configJson?.system_prompt === "string" ? promptConfig.configJson.system_prompt.trim() : "";
+  const outputFormat =
+    typeof promptConfig?.configJson?.promptSections?.outputFormat === "string"
+      ? promptConfig.configJson.promptSections.outputFormat.trim()
+      : "";
+
+  return (
+    promptConfig.active === true &&
+    promptTemplate.length > 0 &&
+    systemPrompt.length > 0 &&
+    outputFormat.length > 0 &&
+    outputFormat.includes('"proto_ideas"')
+  );
 }
 
 function toPolicyOptionLabel(value) {
@@ -245,12 +360,26 @@ function looksLikeProtoIdeaPayload(output) {
   ].every((key) => Object.prototype.hasOwnProperty.call(output, key));
 }
 
+function stripJsonCodeFences(candidate) {
+  if (typeof candidate !== "string") {
+    return candidate;
+  }
+
+  const trimmed = candidate.trim();
+  if (!trimmed.startsWith("```")) {
+    return trimmed;
+  }
+
+  const unfenced = trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  return unfenced.trim();
+}
+
 function parseProtoIdeaExtractionCandidate(output) {
   if (typeof output === "string") {
     try {
       return {
         success: true,
-        rawCandidate: JSON.parse(output),
+        rawCandidate: JSON.parse(stripJsonCodeFences(output)),
       };
     } catch (error) {
       return {
@@ -351,8 +480,64 @@ function buildProtoIdeaExtractionRuntime(policy) {
   };
 }
 
+async function ensureProtoIdeaPromptConfig(prisma, requestedAgent, agentIdentityMarkdown = loadProtoIdeaAgentIdentity()) {
+  if (
+    !requestedAgent ||
+    !prisma?.promptConfig ||
+    typeof prisma.promptConfig.findFirst !== "function" ||
+    typeof prisma.promptConfig.create !== "function"
+  ) {
+    return null;
+  }
+
+  const promptKey = `${requestedAgent}.default`;
+  const desiredPromptConfig = buildDefaultProtoIdeaPromptConfig(requestedAgent, agentIdentityMarkdown);
+  const existingPromptConfig = await prisma.promptConfig.findFirst({
+    where: {
+      key: promptKey,
+    },
+    orderBy: [{ active: "desc" }, { updatedAt: "desc" }],
+  });
+
+  if (hasHealthyProtoIdeaPromptConfig(existingPromptConfig)) {
+    return existingPromptConfig;
+  }
+
+  if (existingPromptConfig && typeof prisma.promptConfig.update === "function") {
+    if (typeof prisma.promptConfig.updateMany === "function") {
+      await prisma.promptConfig.updateMany({
+        where: {
+          key: promptKey,
+          active: true,
+        },
+        data: {
+          active: false,
+        },
+      });
+    }
+
+    return prisma.promptConfig.update({
+      where: {
+        id: existingPromptConfig.id,
+      },
+      data: {
+        version: desiredPromptConfig.version,
+        promptTemplate: desiredPromptConfig.promptTemplate,
+        configJson: desiredPromptConfig.configJson,
+        active: true,
+      },
+    });
+  }
+
+  return prisma.promptConfig.create({
+    data: desiredPromptConfig,
+  });
+}
+
 async function getProtoIdeaExtractionConfiguration(prisma) {
   const policy = await ensureProtoIdeaExtractionPolicy(prisma);
+  const requestedAgent = await resolveProtoIdeaAgentKey(prisma);
+  await ensureProtoIdeaPromptConfig(prisma, requestedAgent);
   return {
     policy: {
       id: policy.id ?? null,
@@ -1060,6 +1245,8 @@ async function runProtoIdeaExtractionPass(prisma, agentGatewayClient, options = 
     error.statusCode = 503;
     throw error;
   }
+
+  await ensureProtoIdeaPromptConfig(prisma, requestedAgent, agentIdentityMarkdown);
 
   await createLogEntry(prisma, {
     level: "info",

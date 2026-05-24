@@ -182,11 +182,14 @@ Current implementation note:
 * Active conceptual tools are loaded from the database at run time and selected deterministically per proto-idea using lightweight weakness heuristics rather than a free-form or all-tools prompt dump
 * Refinement processing state is now tracked directly on `proto_ideas` using `PENDING`, `PROCESSING`, `COMPLETED`, and `FAILED` lifecycle markers so runs remain inspectable and retryable
 * Validated outputs are stored in `idea_candidates`, linked back to their source proto-idea, stamped with the policy used, the selected conceptual tool ids, a deduplicating fingerprint, and an explicit refinement iteration number
+* When the Idea Evaluator sends a candidate back, the latest `NEEDS_REFINEMENT` candidate is now treated as an eligible refinement input alongside its source proto-idea, so the refinement pass can address the evaluator's blocking issue instead of starting blind from the original proto-idea alone
+* Redirected candidates now persist `redirectedByIdeaEvaluator` and `redirectedByIdeaEvaluatorAt` so the loop stays traceable across iterations and later evaluation passes can enforce a one-bounce limit
 * A lightweight internal quality check now rejects weak or contradictory outputs before persistence instead of silently accepting any syntactically valid JSON
 * The Idea Foundry overview board and the dedicated Idea Refinement screen now render persisted idea candidates, showing linkage back to the proto-idea plus the selected conceptual tools used during refinement
 * A backend runner command, `npm run idea-refinement:run`, executes a controlled refinement pass and can optionally target a specific proto-idea or retry failed refinements through environment flags
 * The backend now includes an Idea Foundry pipeline executor that runs deterministic stage passes in order, repeats a stage while it continues making progress, and stops the pipeline immediately if a stage reports failures
 * The backend now owns Idea Foundry pipeline orchestration through an asynchronous runtime that starts on a single `Run Pipeline` trigger and continues independently of the browser tab
+* Before each pipeline run, the control plane now re-applies Idea Foundry scaffolding for the current admin: it repairs specialist agent definitions, rewrites active prompt configs with the expected output schemas, and restores a default Prospecting Configuration when that persisted control row is empty or stale
 * The Overview screen now exposes a `Run Pipeline` control that starts the backend pipeline runtime and then polls backend pipeline status plus refreshed board contents until the run finishes
 * Each overview column now also exposes a small stage-level run control beside the status dot so operators can start the pipeline from a specific stage; the browser passes the requested start stage to the backend runtime, which skips earlier stages server-side
 * Each overview column now renders a stage indicator in the top-right corner: grey before a run, blue while the active stage is executing, green after successful completion, and red if that stage fails and halts the pipeline
@@ -198,6 +201,9 @@ Current implementation note:
 * Clicking any search card now opens an `Idea Profile` that reconstructs lineage from the persisted source, proto-idea, idea candidate, and curated opportunity relationships and surfaces whatever metadata is currently available for that stage
 * Administrators can now open a dedicated `Pipeline History` screen from the top-nav admin menu to inspect past pipeline executions; each run is listed by timestamp and the detail view shows per-stage processed/produced counts plus item-level change history derived from durable `idea-foundry` audit logs
 * That same admin surface now includes a pipeline configuration modal with a cog button between `Refresh` and `Run Pipeline`; it persists a per-admin schedule, previews the next five run times from the chosen cadence, and a backend runtime triggers full pipeline runs when those due slots arrive
+* When a scheduled pipeline run starts a few minutes late, the backend now advances `nextRunAt` from the persisted due slot instead of the actual trigger timestamp so the cadence stays anchored rather than drifting later over time
+* If an active admin has no persisted pipeline schedule row, the scheduler now auto-provisions a default enabled daily cadence so production does not silently stop running just because the per-admin row is missing
+* Production deployment now also runs `npm run idea-foundry:pipeline:schedule:run` from an EventBridge-triggered ECS task every five minutes, so persisted due rows are still checked even if the long-lived Node control-plane task was temporarily unavailable
 
 ---
 
@@ -225,9 +231,11 @@ Current implementation note:
 * Returned decision values are normalized from both `evaluation_overview.decision.label` and `evaluation_summary.recommended_action`, tolerating minor formatting differences while rejecting contradictory outputs
 * Candidate workflow now tracks `AWAITING_EVALUATION`, `NEEDS_REFINEMENT`, `REJECTED`, and `PROMOTED`
 * Evaluation persistence now records timestamps, processing status, normalized decision, decision reason, readiness label, strongest aspect, biggest risk, blocking issue, duplicate-risk assessment, next best action, and the full evaluation payload
+* A first `REFINE` decision now marks the candidate as redirected by the evaluator and sends the pipeline back to the Idea Refinement stage; the refiner receives the prior candidate plus the evaluator's blocker, next-best-action, and rationale as explicit structured context
+* If that redirected candidate later returns to the evaluator and still merits `REFINE`, the service now force-resolves the decision to `REJECT` so the system cannot oscillate indefinitely between refinement and evaluation
 * Promotion creates a durable `curated_opportunities` record linked one-to-one with the source idea candidate so downstream strategy work receives a stable promoted snapshot
 * The Overview board and the dedicated Idea Evaluation screen now surface decision labels, readiness, strongest aspect, biggest risk, blocking issue, duplicate risk, and next-best-action guidance
-* The pipeline executor now runs Idea Evaluation as the real final stage instead of using a placeholder curated-stage completion flag
+* The pipeline executor now runs Idea Evaluation as the real final stage instead of using a placeholder curated-stage completion flag, and it can route control back to Idea Refinement in the same pipeline run whenever evaluation produces candidates that require one more pass
 * A backend runner command, `npm run idea-evaluation:run`, executes a controlled evaluation pass and can target a single candidate or a pending batch
 
 ---

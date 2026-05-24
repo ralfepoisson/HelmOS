@@ -73,6 +73,36 @@ test("idea foundry pipeline executor repeats a stage until it stops making progr
   assert.equal(result.completedStageCount, 2);
 });
 
+test("idea foundry pipeline executor repairs scaffolding for the current owner before running stages", async () => {
+  const scaffoldingCalls = [];
+  const executor = createIdeaFoundryPipelineExecutor({
+    ensureScaffolding: async (_prisma, options) => {
+      scaffoldingCalls.push(options);
+    },
+    stages: [
+      {
+        key: "sources",
+        repeatWhileProgress: false,
+        run: async () => ({
+          runtime: {
+            resultRecordCount: 0,
+          },
+        }),
+        mapResult: (result) => ({
+          processedCount: Number(result?.runtime?.resultRecordCount ?? 0) > 0 ? 1 : 0,
+          completedCount: 1,
+          failedCount: 0,
+          resultRecordCount: Number(result?.runtime?.resultRecordCount ?? 0),
+        }),
+      },
+    ],
+  });
+
+  await executor.execute({}, {}, { ownerUserId: "admin-1" });
+
+  assert.deepEqual(scaffoldingCalls, [{ ownerUserId: "admin-1" }]);
+});
+
 test("idea foundry pipeline executor stops after the first failed stage and reports the failure", async () => {
   const executor = createIdeaFoundryPipelineExecutor({
     stages: [
@@ -174,6 +204,56 @@ test("idea foundry pipeline executor runs the sources stage only once even when 
   assert.deepEqual(stageCalls, ["sources", "proto-idea"]);
   assert.equal(result.stageResults[0].attempts, 1);
   assert.equal(result.stageResults[0].producedCount, 30);
+});
+
+test("idea foundry pipeline executor can loop from evaluation back to refinement when more work is requested", async () => {
+  const stageCalls = [];
+  const executor = createIdeaFoundryPipelineExecutor({
+    stages: [
+      {
+        key: "proto-idea",
+        run: async () => {
+          stageCalls.push("proto-idea");
+          return { processedCount: 0, completedCount: 0, failedCount: 0 };
+        },
+      },
+      {
+        key: "idea-refinement",
+        run: async () => {
+          stageCalls.push("idea-refinement");
+          if (stageCalls.filter((entry) => entry === "idea-refinement").length === 1) {
+            return { processedCount: 1, completedCount: 1, failedCount: 0 };
+          }
+          return { processedCount: 0, completedCount: 0, failedCount: 0 };
+        },
+      },
+      {
+        key: "curated-opportunities",
+        repeatWhileProgress: false,
+        run: async () => {
+          stageCalls.push("curated-opportunities");
+          if (stageCalls.filter((entry) => entry === "curated-opportunities").length === 1) {
+            return { processedCount: 1, completedCount: 1, failedCount: 0, refinedCount: 1 };
+          }
+          return { processedCount: 1, completedCount: 1, failedCount: 0, refinedCount: 0 };
+        },
+        getNextStageKey: ({ totals }) =>
+          Number(totals?.refinedCount ?? 0) > 0 ? "idea-candidates" : null,
+      },
+    ],
+  });
+
+  const result = await executor.execute({}, {}, {});
+
+  assert.deepEqual(stageCalls, [
+    "proto-idea",
+    "idea-refinement",
+    "idea-refinement",
+    "curated-opportunities",
+    "idea-refinement",
+    "curated-opportunities",
+  ]);
+  assert.equal(result.status, "COMPLETED");
 });
 
 test("idea foundry pipeline runtime starts an asynchronous run and updates status when it completes", async () => {

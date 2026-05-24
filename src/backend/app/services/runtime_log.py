@@ -164,7 +164,7 @@ async def persist_run_audit_log(
             await conn.execute(
                 text(
                     """
-                    INSERT INTO audit_logs (id, run_id, session_id, event_type, actor, payload, message, created_at, updated_at)
+                    INSERT INTO gateway_audit_logs (id, run_id, session_id, event_type, actor, payload, message, created_at, updated_at)
                     VALUES (:id, :run_id, :session_id, :event_type, :actor, CAST(:payload AS JSONB), :message, :created_at, :updated_at)
                     """
                 ),

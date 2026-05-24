@@ -1,4 +1,5 @@
 const { executeProspectingConfiguration } = require("./prospecting-configuration.service");
+const { ensureIdeaFoundryScaffolding } = require("./idea-foundry-bootstrap.service");
 const { runIdeaEvaluationPass } = require("./idea-evaluation.service");
 const { runIdeaRefinementPass } = require("./idea-refinement.service");
 const { createLogEntry } = require("./log-entry.service");
@@ -133,6 +134,8 @@ function buildDefaultStages() {
     {
       key: "curated-opportunities",
       run: runIdeaEvaluationPass,
+      getNextStageKey: ({ totals }) =>
+        Number(totals?.refinedCount ?? 0) > 0 ? "idea-candidates" : null,
     },
   ];
 }
@@ -141,19 +144,54 @@ function createIdeaFoundryPipelineExecutor({
   stages = buildDefaultStages(),
   maxStageIterations = DEFAULT_MAX_STAGE_ITERATIONS,
   logEntryWriter = createLogEntry,
+  ensureScaffolding = ensureIdeaFoundryScaffolding,
 } = {}) {
   async function execute(prisma, agentGatewayClient, options = {}) {
-    const stageResults = [];
-    const onStageStateChange = typeof options.onStageStateChange === "function" ? options.onStageStateChange : null;
-    const requestedStartStage = normalizeStageKey(options.startStage) ?? "sources";
     const ownerUserId =
       typeof options.ownerUserId === "string" && options.ownerUserId.trim().length > 0
         ? options.ownerUserId.trim()
         : null;
+    if (typeof ensureScaffolding === "function") {
+      await ensureScaffolding(prisma, { ownerUserId });
+    }
+    const stageResults = [];
+    const onStageStateChange = typeof options.onStageStateChange === "function" ? options.onStageStateChange : null;
+    const requestedStartStage = normalizeStageKey(options.startStage) ?? "sources";
     const firstStageIndex = stages.findIndex((stage) => normalizeStageKey(stage.key) === requestedStartStage);
-    const executableStages = firstStageIndex >= 0 ? stages.slice(firstStageIndex) : stages;
+    const stageCursorByKey = new Map(
+      stages.map((stage, index) => [normalizeStageKey(stage.key), index]).filter(([key]) => Boolean(key)),
+    );
+    let stageCursor = firstStageIndex >= 0 ? firstStageIndex : 0;
+    let executedStageCount = 0;
+    const maxStageExecutions = Math.max(stages.length, 1) * maxStageIterations;
 
-    for (const stage of executableStages) {
+    while (stageCursor < stages.length) {
+      const stage = stages[stageCursor];
+      executedStageCount += 1;
+      if (executedStageCount > maxStageExecutions) {
+        return {
+          status: "HALTED",
+          completedStageCount: stageResults.filter((entry) => entry.status === "COMPLETED").length,
+          failedStageCount: stageResults.filter((entry) => entry.status === "FAILED").length,
+          stageResults: [
+            ...stageResults,
+            {
+              key: stage.key,
+              status: "HALTED",
+              stopReason: "pipeline_iteration_limit_reached",
+              attempts: 0,
+              lastResult: null,
+              totals: accumulateTotals({}, null),
+              processedCount: 0,
+              producedCount: 0,
+              history: [],
+              startedAt: new Date().toISOString(),
+              endedAt: new Date().toISOString(),
+            },
+          ],
+        };
+      }
+
       const attempts = [];
       let totals = accumulateTotals({}, null);
       let status = "COMPLETED";
@@ -202,6 +240,21 @@ function createIdeaFoundryPipelineExecutor({
       const history = buildStageHistory(normalizedStageKey, beforeSnapshot, afterSnapshot);
       const processedCount = Number(totals.processedCount ?? 0);
       const producedCount = deriveProducedCount(normalizedStageKey, totals, attempts.at(-1), history);
+
+      let nextStageKey = null;
+      if (status === "COMPLETED" && typeof stage.getNextStageKey === "function") {
+        nextStageKey = normalizeStageKey(
+          stage.getNextStageKey({
+            attempts,
+            lastResult: attempts.at(-1) ?? null,
+            totals,
+            options,
+          }),
+        );
+        if (nextStageKey && stageCursorByKey.has(nextStageKey)) {
+          stopReason = `redirected_to_${nextStageKey}`;
+        }
+      }
 
       stageResults.push({
         key: stage.key,
@@ -261,6 +314,13 @@ function createIdeaFoundryPipelineExecutor({
           stageResults,
         };
       }
+
+      if (nextStageKey && stageCursorByKey.has(nextStageKey)) {
+        stageCursor = stageCursorByKey.get(nextStageKey);
+        continue;
+      }
+
+      stageCursor += 1;
     }
 
     return {

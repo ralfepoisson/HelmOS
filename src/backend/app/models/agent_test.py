@@ -12,7 +12,7 @@ class AgentTestRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "agent_test_runs"
 
     target_agent_run_root_id: Mapped[str | None] = mapped_column(
-        ForeignKey("agent_runs.id"),
+        ForeignKey("gateway_agent_runs.id"),
         nullable=True,
         index=True,
     )

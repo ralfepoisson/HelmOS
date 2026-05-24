@@ -38,6 +38,7 @@ test("buildProtoIdeaExtractionPrompt embeds the proto-idea agent identity and th
 
 test("getProtoIdeaExtractionConfiguration creates or returns the default policy record", async () => {
   let stored = null;
+  let createdPromptConfig = null;
   const prisma = {
     protoIdeaExtractionPolicy: {
       async upsert({ create }) {
@@ -51,6 +52,27 @@ test("getProtoIdeaExtractionConfiguration creates or returns the default policy 
         return stored;
       },
     },
+    agentDefinition: {
+      async findMany() {
+        return [
+          {
+            key: "proto-idea",
+            name: "Proto-Idea Agent",
+            active: true,
+            updatedAt: new Date("2026-05-24T00:00:00.000Z"),
+          },
+        ];
+      },
+    },
+    promptConfig: {
+      async findFirst() {
+        return null;
+      },
+      async create({ data }) {
+        createdPromptConfig = data;
+        return { id: "prompt-1", ...data };
+      },
+    },
   };
 
   const result = await getProtoIdeaExtractionConfiguration(prisma);
@@ -59,6 +81,10 @@ test("getProtoIdeaExtractionConfiguration creates or returns the default policy 
   assert.equal(result.policy.extractionBreadth, "standard");
   assert.equal(result.policy.maxProtoIdeasPerSource, 4);
   assert.equal(result.runtime.latestRunStatus, "idle");
+  assert.equal(createdPromptConfig.key, "proto-idea.default");
+  assert.equal(createdPromptConfig.active, true);
+  assert.match(createdPromptConfig.configJson.system_prompt, /Proto-Idea Agent/);
+  assert.match(createdPromptConfig.configJson.promptSections.outputFormat, /"proto_ideas"/);
 });
 
 test("saveProtoIdeaExtractionConfiguration persists an updated admin policy", async () => {
@@ -164,6 +190,73 @@ test("validateProtoIdeaExtractionOutput parses raw JSON strings that match the p
       },
     }),
   );
+
+  assert.equal(validation.success, true);
+  assert.equal(validation.data.proto_ideas.length, 1);
+});
+
+test("validateProtoIdeaExtractionOutput parses fenced JSON strings that match the proto-idea schema", () => {
+  const validation = validateProtoIdeaExtractionOutput(`\`\`\`json
+{
+  "reply_to_user": {
+    "content": "Extracted grounded proto-ideas."
+  },
+  "source_analysis": {
+    "source_id": "source-1",
+    "source_type": "web_search",
+    "source_title": "Dispatch software complaints",
+    "summary": "Operators are piecing together fragmented dispatch workflows.",
+    "primary_signals": ["Schedulers complain about jumping between tools."],
+    "observed_problems_or_needs": ["Teams lack a unified dispatch workflow."],
+    "inferred_patterns": ["Operational fragmentation is causing avoidable overhead."],
+    "overall_signal_strength": {
+      "label": "Strong",
+      "tone": "success",
+      "agent_confidence": "high",
+      "explanation": "The source contains repeated operational pain."
+    }
+  },
+  "proto_idea_overview": {
+    "extraction_readiness": {
+      "label": "Ready",
+      "reason": "The source provides enough grounded signals.",
+      "next_best_action": "Persist the extracted proto-ideas for refinement."
+    },
+    "extraction_notes": "Two differentiated opportunity directions were present."
+  },
+  "proto_ideas": [
+    {
+      "proto_idea_id": "idea-1",
+      "title": "Dispatch workflow unification",
+      "source_grounding": {
+        "explicit_signals": ["Schedulers use multiple tools to coordinate jobs."],
+        "inferred_from_source": ["Workflow fragmentation likely causes missed updates."]
+      },
+      "problem_statement": "Dispatch teams struggle to coordinate jobs across disconnected systems.",
+      "target_customer": "Service operations managers and dispatch coordinators",
+      "opportunity_hypothesis": "A unified operations layer could reduce dispatch coordination friction.",
+      "why_it_matters": "Operational delays and communication gaps directly impact service delivery.",
+      "opportunity_type": "Workflow software",
+      "assumptions": ["Teams would adopt a cross-tool coordination layer."],
+      "open_questions": ["Which systems are most painful to coordinate today?"],
+      "status": {
+        "label": "Promising",
+        "tone": "success",
+        "agent_confidence": "medium",
+        "explanation": "The pain is visible, but the precise wedge still needs validation."
+      },
+      "ui_hints": {
+        "highlight": true,
+        "needs_attention": false
+      }
+    }
+  ],
+  "deduplication_notes": {
+    "potential_overlap_detected": false,
+    "explanation": ""
+  }
+}
+\`\`\``);
 
   assert.equal(validation.success, true);
   assert.equal(validation.data.proto_ideas.length, 1);

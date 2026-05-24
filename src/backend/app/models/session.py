@@ -9,7 +9,7 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class Session(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """A long-lived interaction context across multiple runs."""
 
-    __tablename__ = "sessions"
+    __tablename__ = "gateway_sessions"
 
     tenant_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     founder_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)

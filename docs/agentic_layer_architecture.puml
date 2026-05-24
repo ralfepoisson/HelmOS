@@ -79,6 +79,8 @@ package "Agent Testing Framework" {
 package "Deterministic Services" {
   [Prospecting Runtime Scheduler]
   [Idea Foundry Pipeline Schedule Runtime]
+  [Idea Foundry Schedule Pass CLI]
+  [Idea Foundry Scaffolding Bootstrap]
   [Idea Foundry Pipeline Executor]
   [Prospecting Execution Service]
   [Proto-Idea Extraction Service]
@@ -131,6 +133,7 @@ package "AWS Production Deployment" {
   [Marketing Site Files]
   [Strategy App Files (/app)]
   [Application Load Balancer]
+  [EventBridge Schedule]
   [ECS Fargate - Node API]
   [ECS Fargate - Agent Gateway]
   [ECS Fargate - LiteLLM]
@@ -175,23 +178,32 @@ package "AWS Production Deployment" {
 [Node Control Plane API] --> [Audit Logs] : persist gateway request traces, raw LLM output, and parsed JSON output for agent-driven workflows
 [Node Control Plane API] --> [Prospecting Runtime Scheduler] : start hourly prospecting runtime loop
 [Node Control Plane API] --> [Idea Foundry Pipeline Schedule Runtime] : start persisted Idea Foundry pipeline schedule loop
+[EventBridge Schedule] --> [Idea Foundry Schedule Pass CLI] : launch periodic catch-up ECS task
+[Idea Foundry Schedule Pass CLI] --> [Idea Foundry Pipeline Schedule Runtime] : execute one due-schedule catch-up pass without the long-lived server
 [Node Control Plane API] --> [Idea Foundry Pipeline Executor] : start and track backend-owned ordered stage execution across the pipeline
+[Node Control Plane API] --> [Idea Foundry Scaffolding Bootstrap] : repair specialist agents, prompt configs, and default prospecting state
 [Node Control Plane API] --> [Prospecting Execution Service] : execute latest saved prospecting strategy and close the review-feedback loop
 [Node Control Plane API] --> [Proto-Idea Extraction Service] : load persisted proto-ideas for pipeline reads
 [Node Control Plane API] --> [Idea Refinement Service] : load persisted idea candidates for pipeline reads
 [Node Control Plane API] --> [Idea Evaluation Service] : load evaluation queues, curated opportunities, and run the final quality gate
 [Prospecting Runtime Scheduler] --> [Prospecting Execution Service] : run hourly prospecting optimization cycles
 [Idea Foundry Pipeline Schedule Runtime] --> [Idea Foundry Pipeline Executor] : trigger full pipeline runs when saved cadence rows become due
+[Idea Foundry Pipeline Executor] --> [Idea Foundry Scaffolding Bootstrap] : refresh owner-scoped scaffolding before stage execution
+[Idea Foundry Scaffolding Bootstrap] --> [Agent Registry] : enforce active specialist definitions
+[Idea Foundry Scaffolding Bootstrap] --> [Prompt Registry] : enforce active prompt schemas
+[Idea Foundry Scaffolding Bootstrap] --> [Shared Registry PostgreSQL] : repair missing or empty owner strategy state
 [Idea Foundry Pipeline Executor] --> [Prospecting Execution Service] : execute the source stage once per pipeline run
 [Idea Foundry Pipeline Executor] --> [Proto-Idea Extraction Service] : repeat extraction passes until no pending source work remains
-[Idea Foundry Pipeline Executor] --> [Idea Refinement Service] : repeat refinement passes until no pending proto-ideas remain
+[Idea Foundry Pipeline Executor] --> [Idea Refinement Service] : repeat refinement passes until no pending proto-ideas or evaluator redirects remain
 [Idea Foundry Pipeline Executor] --> [Idea Evaluation Service] : repeat evaluation passes until no pending candidates remain
+[Idea Foundry Pipeline Executor] --> [Idea Refinement Service] : loop back when evaluation requests one more refinement pass
 [Idea Foundry Pipeline Executor] --> [Audit Logs] : persist run start, completion, per-stage counts, and item-level change history keyed by run id
 [Prospecting Runtime Scheduler] ..> [Prospecting Configuration API] : persisted next run stays aligned to enforced hourly cadence
 [Proto-Idea Stage Runner] --> [Proto-Idea Extraction Service] : run a controlled extraction pass over pending sources
-[Idea Refinement Stage Runner] --> [Idea Refinement Service] : run a controlled refinement pass over eligible proto-ideas
-[Idea Evaluation Stage Runner] --> [Idea Evaluation Service] : run a controlled evaluation pass over eligible candidates
+[Idea Refinement Stage Runner] --> [Idea Refinement Service] : run a controlled refinement pass over eligible proto-ideas and evaluator-redirected candidates
+[Idea Evaluation Stage Runner] --> [Idea Evaluation Service] : run a controlled evaluation pass over eligible candidates with one redirect allowed
 [Gateway Registry Preflight] --> [Agent Gateway API (FastAPI)] : fetch runtime registry snapshot
+[Agent Gateway API (FastAPI)] --> [Gateway Runtime Tables] : persist sessions, runs, checkpoints, and audit history in gateway-prefixed tables
 [Angular UI] --> [Node Control Plane API] : load workspace unlock state and available strategy tools
 [Angular UI] --> [Value Proposition Screen]
 [Value Proposition Screen] --> [Node Control Plane API] : load value proposition canvas and persist chat-driven updates

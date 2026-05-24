@@ -398,6 +398,8 @@ package "Idea Foundry Control" {
     evaluation_duplicate_risk_label : VARCHAR(100)
     evaluation_duplicate_risk_explanation : TEXT
     evaluation_payload_json : JSONB
+    redirected_by_idea_evaluator : BOOLEAN
+    redirected_by_idea_evaluator_at : TIMESTAMP
     deduplication_fingerprint : VARCHAR(1000)
     raw_llm_payload : JSONB
     created_at : TIMESTAMP
@@ -607,7 +609,8 @@ fingerprint so cosmetically different duplicates are not stored as
 separate candidate versions. Idea Evaluation now persists the final
 quality-gate lifecycle directly on the candidate row, including
 operator-visible workflow state, timestamps, retry/error metadata,
-normalized decision fields, and the full validated evaluation payload.
+normalized decision fields, the evaluator redirect flag used to cap the
+refinement loop at one bounce, and the full validated evaluation payload.
 end note
 
 note right of curated_opportunities
@@ -728,10 +731,14 @@ review run and populated by Prospecting Execution.
 latest_review_json stores the Prospecting Agent's latest strategy assessment.
 last_result_records stores the latest normalized execution results and feeds
 the next Prospecting Agent review so strategy quality can evolve over time.
+Before an Idea Foundry pipeline run starts, the control plane now repairs
+empty or incomplete owner rows here so source-stage execution cannot fail
+just because the persisted strategy shell is missing or stale.
 Prospecting reviews now depend on shared registry visibility
 for agent_definitions and prompt_configs, while the FastAPI
-gateway keeps its own runtime persistence schema for sessions,
-runs, checkpoints, and audit history.
+gateway keeps its own runtime persistence schema in
+gateway-prefixed tables so it cannot collide with the
+Node/Prisma control-plane tables in the shared database.
 end note
 
 note right of knowledge_bases

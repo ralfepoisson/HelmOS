@@ -10,9 +10,9 @@ from app.models.types import vector_type
 class DomainContext(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Structured project or company context used by agents."""
 
-    __tablename__ = "domain_contexts"
+    __tablename__ = "gateway_domain_contexts"
 
-    session_id: Mapped[str] = mapped_column(ForeignKey("sessions.id"), index=True, nullable=False)
+    session_id: Mapped[str] = mapped_column(ForeignKey("gateway_sessions.id"), index=True, nullable=False)
     context_type: Mapped[str] = mapped_column(String(100), default="project")
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -24,9 +24,9 @@ class DomainContext(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 class RetrievalDocument(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Embeddable retrieval material kept separate from business truth."""
 
-    __tablename__ = "retrieval_documents"
+    __tablename__ = "gateway_retrieval_documents"
 
-    session_id: Mapped[str | None] = mapped_column(ForeignKey("sessions.id"), index=True, nullable=True)
+    session_id: Mapped[str | None] = mapped_column(ForeignKey("gateway_sessions.id"), index=True, nullable=True)
     source_uri: Mapped[str | None] = mapped_column(String(512), nullable=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)

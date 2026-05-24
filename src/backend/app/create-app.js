@@ -9,6 +9,7 @@ const { createIdeaFoundryPipelineScheduleRuntime } = require("./services/idea-fo
 const { getKnowledgeBaseConfig } = require("./services/knowledge-base.config");
 const { createKnowledgeBaseProcessingRuntime } = require("./services/knowledge-base-processing.service");
 const { createFileStorageService } = require("./services/knowledge-base-storage.service");
+const { ensureIdeaFoundryScaffolding } = require("./services/idea-foundry-bootstrap.service");
 const { createProspectingRuntime } = require("./services/prospecting-runtime.service");
 const { ensureSupportScaffolding } = require("./services/support-bootstrap.service");
 
@@ -79,6 +80,9 @@ function createApp({
 
   ensureSupportScaffolding(prisma).catch((error) => {
     process.stderr.write(`Support scaffolding bootstrap failed: ${error.message}\n`);
+  });
+  ensureIdeaFoundryScaffolding(prisma).catch((error) => {
+    process.stderr.write(`Idea Foundry scaffolding bootstrap failed: ${error.message}\n`);
   });
 
   app.disable("x-powered-by");
