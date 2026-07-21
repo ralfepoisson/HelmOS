@@ -56,6 +56,9 @@ assert_not_contains "${ROOT_DIR}/scripts/build-release.sh" ':latest'
 assert_contains "${ROOT_DIR}/scripts/deploy.sh" 'ssh'
 assert_contains "${ROOT_DIR}/scripts/deploy.sh" '/srv/apps/helmos/releases/'
 assert_contains "${ROOT_DIR}/scripts/deploy.sh" 'release-manifest.json'
+assert_contains "${ROOT_DIR}/scripts/deploy.sh" 'COPYFILE_DISABLE=1'
+assert_contains "${ROOT_DIR}/scripts/deploy.sh" "--exclude='[.][_][*]'"
+assert_contains "${ROOT_DIR}/scripts/deploy.sh" "--exclude='[*]/[.][_][*]'"
 assert_not_contains "${ROOT_DIR}/scripts/deploy.sh" 'docker save|docker load'
 
 assert_contains "${ROOT_DIR}/scripts/rollback.sh" 'deploy/bin/rollback-release'

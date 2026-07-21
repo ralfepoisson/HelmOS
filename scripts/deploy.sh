@@ -17,7 +17,10 @@ jq -e '.dirty == false and .commit == $sha' --arg sha "${release}" "${release_di
 ssh_target="${HELMOS_SSH_TARGET:-personal-projects}"
 remote_release="/srv/apps/helmos/releases/${release}"
 
-tar -C "${release_dir}" -cf - release-manifest.json SHA256SUMS deploy \
+COPYFILE_DISABLE=1 tar -C "${release_dir}" \
+  --exclude='._*' \
+  --exclude='*/._*' \
+  -cf - release-manifest.json SHA256SUMS deploy \
   | ssh "${ssh_target}" "sudo install -d -m 0750 '${remote_release}' && sudo tar -xf - -C '${remote_release}'"
 ssh "${ssh_target}" "sudo '${remote_release}/deploy/bin/deploy-release' '${remote_release}'"
 

@@ -148,6 +148,8 @@ resolves each ECR SHA-256 digest. It writes
 `dist/releases/<sha>/release-manifest.json` containing only the commit, dirty
 flag, digest references, configuration checksum, latest Prisma migration id and
 UTC timestamp. `SHA256SUMS` covers the manifest and deployment configuration.
+The deployment archive disables macOS copyfile metadata and excludes AppleDouble
+`._*` entries so the host receives exactly the files covered by that checksum.
 Docker image tar files are never part of the release transport.
 
 The three ECR repositories still belong to the drifted old foundation stack.

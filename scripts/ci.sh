@@ -81,6 +81,8 @@ if [[ "${skip_docker}" == false ]]; then
   docker buildx version >/dev/null
   docker buildx build --platform linux/arm64 --load -f "${root}/Dockerfile.backend" -t helmos-ci/node-api:test "${root}"
   docker buildx build --platform linux/arm64 --load -f "${root}/cicd/build/Dockerfile.agent-gateway" -t helmos-ci/agent-gateway:test "${root}"
+  docker run --rm --entrypoint python helmos-ci/agent-gateway:test \
+    -c 'from app.config.settings import Settings; Settings(_env_file=())'
   docker buildx build --platform linux/arm64 --load -f "${root}/cicd/build/Dockerfile.litellm" -t helmos-ci/litellm:test "${root}"
 fi
 

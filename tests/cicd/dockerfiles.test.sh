@@ -21,6 +21,11 @@ for dockerfile in \
   fi
 done
 
+grep -Eq 'docker run .*helmos-ci/agent-gateway:test' "${ROOT_DIR}/scripts/ci.sh" || {
+  printf 'release CI does not smoke-test the packaged agent gateway settings import\n' >&2
+  exit 1
+}
+
 for excluded in '**/node_modules' '**/.venv' '**/.env' '**/dist' '**/__pycache__'; do
   grep -Fxq "${excluded}" "${ROOT_DIR}/.dockerignore" || {
     printf '.dockerignore does not exclude %s\n' "${excluded}" >&2

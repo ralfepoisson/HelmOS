@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -6,6 +8,7 @@ from app.config.settings import (
     DEFAULT_ENV_FILES,
     DEFAULT_DATABASE_URL,
     normalize_database_url,
+    resolve_config_roots,
     resolve_database_url,
     resolve_registry_database_url,
 )
@@ -45,6 +48,13 @@ def test_resolve_database_url_falls_back_to_prisma_database_url():
 def test_default_env_files_load_backend_then_repo_root_env():
     assert DEFAULT_ENV_FILES[0].endswith("/src/backend/.env")
     assert DEFAULT_ENV_FILES[1].endswith("/.env")
+
+
+def test_config_roots_support_packaged_container_layout():
+    repo_root, backend_root = resolve_config_roots(Path("/app/app/config/settings.py"))
+
+    assert repo_root == Path("/app")
+    assert backend_root == Path("/app")
 
 
 def test_resolve_registry_database_url_prefers_prisma_database_url_in_local_mode():

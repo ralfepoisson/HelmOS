@@ -12,12 +12,28 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 DEFAULT_DATABASE_URL = "postgresql+psycopg://postgres:postgres@localhost:5432/helmos"
-REPO_ROOT = Path(__file__).resolve().parents[4]
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_ENV_FILES = (
-    str(BACKEND_ROOT / ".env"),
-    str(REPO_ROOT / ".env"),
-)
+
+
+def resolve_config_roots(settings_path: Path) -> tuple[Path, Path]:
+    """Resolve repository and backend roots in source and packaged layouts."""
+
+    resolved_path = settings_path.resolve()
+    for candidate in resolved_path.parents:
+        backend_candidate = candidate / "src" / "backend"
+        if (backend_candidate / "app").is_dir():
+            return candidate, backend_candidate
+
+    config_package = resolved_path.parent
+    if config_package.name == "config" and config_package.parent.name == "app":
+        packaged_root = config_package.parent.parent
+        return packaged_root, packaged_root
+
+    fallback_root = config_package.parent
+    return fallback_root, fallback_root
+
+
+REPO_ROOT, BACKEND_ROOT = resolve_config_roots(Path(__file__))
+DEFAULT_ENV_FILES = tuple(dict.fromkeys((str(BACKEND_ROOT / ".env"), str(REPO_ROOT / ".env"))))
 
 
 @lru_cache(maxsize=None)
