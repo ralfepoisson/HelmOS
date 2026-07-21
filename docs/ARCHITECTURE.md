@@ -150,15 +150,16 @@ capabilities.
 
 # Production Deployment Architecture
 
-The production API runtime is consolidated on the private personal-projects
-ARM64 EC2 host. A shared internet-facing ALB terminates TLS and applies AWS WAF,
-then sends `api.helm-os.ai` traffic to Apache on port 8080. Apache proxies
-`/api/v1` to the loopback-bound FastAPI gateway before routing broader `/api`
-traffic to the loopback-bound Node control plane.
+The production runtime is consolidated on the private personal-projects ARM64
+EC2 host. A shared internet-facing ALB terminates TLS and applies AWS WAF, then
+sends `helm-os.ai`, `www.helm-os.ai`, and `api.helm-os.ai` traffic to Apache on
+port 8080. Apache routes the root marketing hosts to the loopback-bound static
+web container and proxies `/api/v1` to FastAPI before broader `/api` traffic to
+Node.
 
-Docker Compose preserves three service boundaries: Node API, Agent Gateway, and
-LiteLLM. Node and FastAPI communicate over a private Compose network; LiteLLM
-has no host binding. Node and FastAPI also join the existing internal
+Docker Compose preserves four service boundaries: immutable marketing site,
+Node API, Agent Gateway, and LiteLLM. Node and FastAPI communicate over a private
+Compose network; LiteLLM has no host binding. Node and FastAPI also join the existing internal
 `personal-projects-postgresql` network and connect to `postgres:5432`. All
 current application and gateway model tables use the explicit `helmos` schema;
 the restored unprefixed `public` gateway tables are historical and are not used
@@ -166,9 +167,10 @@ by the runtime.
 
 Knowledge-base files use a protected directory under
 `/srv/apps/helmos/data`, which is included in off-host backups. Redis is omitted
-until runtime evidence demonstrates a real dependency. Static website and
-Angular assets remain in S3/CloudFront so API migration and static hosting are
-operationally independent.
+until runtime evidence demonstrates a real dependency. The existing marketing
+source formerly synchronized to S3 is built into a non-root, read-only ARM64
+Nginx image. S3/CloudFront cutover or retirement remains a live infrastructure
+action outside the repository release.
 
 Releases are immutable ECR image digests tied to a clean full Git commit. The
 host validates a secret-free manifest and checksums under an exclusive lock,
@@ -176,6 +178,12 @@ takes a pre-migration logical backup, runs one-shot Prisma migrations, waits for
 dependency-aware readiness, tests both loopback and public routes, and changes
 the `current` symlink only after success. Application rollback selects an older
 digest manifest; it never claims to reverse database migrations.
+
+All four containers send stdout/stderr through Docker's `awslogs` driver to the
+configurable, infrastructure-owned `/personal-projects/helmos` log group. Shared
+infrastructure retains it for seven days; the HelmOS policy grants the host role
+only stream creation and event write actions. Runtime credentials and provider keys are held in exact
+root-owned `0600` env files beneath `/srv/apps/helmos/secrets`, never in releases.
 
 Idea Foundry scheduling is host-owned in production: systemd invokes the
 existing one-shot schedule pass under `flock` with a bounded runtime. The

@@ -8,9 +8,11 @@ MANIFEST=${CURRENT}/release-manifest.json
 export NODE_API_IMAGE
 export AGENT_GATEWAY_IMAGE
 export LITELLM_IMAGE
+export MARKETING_SITE_IMAGE
 NODE_API_IMAGE=$(jq -er '.images.nodeApi' "$MANIFEST")
 AGENT_GATEWAY_IMAGE=$(jq -er '.images.agentGateway' "$MANIFEST")
 LITELLM_IMAGE=$(jq -er '.images.litellm' "$MANIFEST")
+MARKETING_SITE_IMAGE=$(jq -er '.images.marketingSite' "$MANIFEST")
 
 exec docker compose --project-name helmos --project-directory "$CURRENT" \
   --file "$CURRENT/deploy/compose.yaml" run --rm --no-deps node-api \

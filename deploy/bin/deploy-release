@@ -9,6 +9,9 @@ BACKUPS_DIR=${HELMOS_ROOT}/backups/pre-deploy
 SECRETS_DIR=${HELMOS_ROOT}/secrets
 POSTGRES_CONTAINER=${POSTGRES_CONTAINER:-postgres}
 PUBLIC_READY_URL=${PUBLIC_READY_URL:-https://api.helm-os.ai/api/ready}
+PUBLIC_MARKETING_READY_URL=${PUBLIC_MARKETING_READY_URL:-https://helm-os.ai/healthz}
+HELMOS_AWSLOGS_GROUP=${HELMOS_AWSLOGS_GROUP:-/personal-projects/helmos}
+HELMOS_AWS_REGION=${HELMOS_AWS_REGION:-eu-west-1}
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 die() {
@@ -61,17 +64,24 @@ dirty=$(jq -r '
 built_at=$(jq -er '.builtAt | select(type == "string" and length > 0)' "$manifest")
 config_sha=$(jq -er '.configSha256 | select(type == "string")' "$manifest")
 migration_id=$(jq -er '.migrationId | select(type == "string" and length > 0)' "$manifest")
+schema_version=$(jq -er '.schemaVersion | select(type == "number")' "$manifest")
 NODE_API_IMAGE=$(jq -er '.images.nodeApi | select(type == "string")' "$manifest")
 AGENT_GATEWAY_IMAGE=$(jq -er '.images.agentGateway | select(type == "string")' "$manifest")
 LITELLM_IMAGE=$(jq -er '.images.litellm | select(type == "string")' "$manifest")
-export NODE_API_IMAGE AGENT_GATEWAY_IMAGE LITELLM_IMAGE
+MARKETING_SITE_IMAGE=""
+if (( schema_version >= 2 )); then
+  MARKETING_SITE_IMAGE=$(jq -er '.images.marketingSite | select(type == "string")' "$manifest")
+fi
+export NODE_API_IMAGE AGENT_GATEWAY_IMAGE LITELLM_IMAGE MARKETING_SITE_IMAGE
 export HELMOS_DATA_ROOT=${HELMOS_ROOT}/data
 export HELMOS_SECRET_ROOT=$SECRETS_DIR
+export HELMOS_AWSLOGS_GROUP HELMOS_AWS_REGION
 
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "manifest commit must be a full 40-character Git SHA"
 [[ $(basename -- "$release_dir") == "$commit" ]] || die "release directory name must equal manifest commit"
 [[ $dirty == false ]] || die "production deployment refuses a dirty-worktree release"
 [[ $config_sha =~ ^[0-9a-f]{64}$ ]] || die "manifest configSha256 is invalid"
+(( schema_version == 1 || schema_version == 2 )) || die "unsupported release manifest schemaVersion"
 computed_config_sha=$(
   cd "$release_dir"
   find deploy -type f ! -path 'deploy/aws/*' -print0 \
@@ -83,28 +93,15 @@ computed_config_sha=$(
 [[ $computed_config_sha == "$config_sha" ]] || die "deployment bundle checksum differs from manifest"
 
 digest_pattern='^[0-9]+\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[A-Za-z0-9._/-]+@sha256:[0-9a-fA-F]{64}$'
-for image in "$NODE_API_IMAGE" "$AGENT_GATEWAY_IMAGE" "$LITELLM_IMAGE"; do
+release_images=("$NODE_API_IMAGE" "$AGENT_GATEWAY_IMAGE" "$LITELLM_IMAGE")
+if [[ -n $MARKETING_SITE_IMAGE ]]; then
+  release_images+=("$MARKETING_SITE_IMAGE")
+fi
+for image in "${release_images[@]}"; do
   [[ $image =~ $digest_pattern ]] || die "image is not an immutable ECR digest reference"
 done
 
-validate_secret_file() {
-  local secret_file=$1 owner mode
-  [[ -f $secret_file && -s $secret_file ]] || die "required secret reference is missing or empty: $secret_file"
-  owner=$(stat -c '%U' "$secret_file")
-  mode=$(stat -c '%a' "$secret_file")
-  [[ $owner == root ]] || die "secret file must be owned by root: $secret_file"
-  (( (8#$mode & 077) == 0 )) || die "secret file must not be group/world accessible: $secret_file"
-  awk '
-    /^[[:space:]]*($|#)/ { next }
-    /^[A-Za-z_][A-Za-z0-9_]*=.*/ { found=1; next }
-    { exit 1 }
-    END { if (!found) exit 1 }
-  ' "$secret_file" || die "secret file is not a non-empty KEY=value environment file: $secret_file"
-}
-
-for secret_name in node-api.env agent-gateway.env litellm.env migrator.env; do
-  validate_secret_file "${SECRETS_DIR}/${secret_name}"
-done
+"${release_dir}/deploy/bin/validate-secret-files" "$SECRETS_DIR"
 
 docker network inspect personal-projects-postgresql >/dev/null
 docker compose --project-name helmos --project-directory "$release_dir" --file "$compose_file" config --quiet
@@ -166,8 +163,9 @@ mv -- "$backup_tmp" "$backup_file"
 
 deployment_started=1
 registry=${NODE_API_IMAGE%%/*}
-[[ ${AGENT_GATEWAY_IMAGE%%/*} == "$registry" && ${LITELLM_IMAGE%%/*} == "$registry" ]] || \
-  die "all release images must use the same ECR registry"
+for image in "${release_images[@]:1}"; do
+  [[ ${image%%/*} == "$registry" ]] || die "all release images must use the same ECR registry"
+done
 registry_account=${registry%%.*}
 registry_region=${registry#*.dkr.ecr.}
 registry_region=${registry_region%.amazonaws.com}
@@ -206,7 +204,11 @@ wait_healthy() {
   return 1
 }
 
-for service in litellm agent-gateway node-api; do
+services=(litellm agent-gateway node-api)
+if [[ -n $MARKETING_SITE_IMAGE ]]; then
+  services+=(marketing-site)
+fi
+for service in "${services[@]}"; do
   wait_healthy "$service"
 done
 
@@ -220,6 +222,16 @@ probe_ready() {
 probe_ready http://127.0.0.1:8000/api/v1/ready helmos-agent-gateway
 probe_ready http://127.0.0.1:3001/api/ready helmos-node-api
 probe_ready "$PUBLIC_READY_URL" helmos-node-api
+
+probe_marketing() {
+  local url=$1 response
+  response=$(curl --fail --silent --show-error --max-time 20 "$url")
+  [[ $response == "helmos-marketing-site ready" ]]
+}
+if [[ -n $MARKETING_SITE_IMAGE ]]; then
+  probe_marketing http://127.0.0.1:8081/healthz
+  probe_marketing "$PUBLIC_MARKETING_READY_URL"
+fi
 
 ln -sfn "$release_dir" "${HELMOS_ROOT}/.current-${commit}"
 mv -Tf "${HELMOS_ROOT}/.current-${commit}" "${HELMOS_ROOT}/current"

@@ -15,6 +15,14 @@ Parameters:
       - IMMUTABLE
       - MUTABLE
     Description: Use MUTABLE only during import to match the current repositories, then update to IMMUTABLE.
+  WebRepositoryName:
+    Type: String
+    Default: helmos/prod/web
+    Description: Existing immutable shared-infrastructure repository for the marketing web image.
+  LogGroupName:
+    Type: String
+    Default: /personal-projects/helmos
+    Description: Existing retained shared-infrastructure group used by Docker awslogs.
 
 Resources:
   NodeApiRepository:
@@ -83,6 +91,13 @@ Resources:
               - !GetAtt NodeApiRepository.Arn
               - !GetAtt AgentGatewayRepository.Arn
               - !GetAtt LiteLlmRepository.Arn
+              - !Sub arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${WebRepositoryName}
+          - Sid: WriteHelmOsContainerLogs
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LogGroupName}:*
           - Sid: ReadNamedHelmOsSecrets
             Effect: Allow
             Action:
@@ -96,3 +111,7 @@ Outputs:
     Value: !GetAtt AgentGatewayRepository.Arn
   LiteLlmRepositoryArn:
     Value: !GetAtt LiteLlmRepository.Arn
+  WebRepositoryName:
+    Value: !Ref WebRepositoryName
+  LogGroupName:
+    Value: !Ref LogGroupName

@@ -66,14 +66,32 @@ Host:
    Alembic one-shot migrations.
 6. Omit Redis until live usage evidence contradicts static analysis. Do not
    remove ElastiCache merely because Redis is omitted.
-7. Use backed-up local knowledge-base storage first. Retain S3/CloudFront static
-   hosting.
+7. Use backed-up local knowledge-base storage first. Static hosting was retained
+   during the original API-only migration design and is superseded by the
+   approved web-image follow-up below.
 8. Let systemd own Idea Foundry scheduling in production; disable the duplicate
    in-process schedule loop.
 9. Build clean-commit ARM64 images, push `git-<full-sha>` tags, resolve digests,
    and deploy only digest manifests.
 10. Treat public content validation, not container state or HTTP status alone,
     as the release success condition.
+
+## Approved repository follow-up: static site and logging
+
+The consolidated release now packages the existing `src/web` marketing site as
+a fourth immutable `linux/arm64` image. A non-root Nginx process serves it on
+container port 8080, published only as host loopback `127.0.0.1:8081`; Apache
+owns public routing for `helm-os.ai` and `www.helm-os.ai`. The release manifest,
+ECR ownership, digest validation, health gates, and rollback path include the
+fourth image. Older schema-version-1 manifests remain deployable for emergency
+application rollback and intentionally omit the marketing service.
+
+Docker uses the `awslogs` driver for all current services. The configurable
+group defaults to the already-provisioned `/personal-projects/helmos`; shared infrastructure owns it with
+seven-day retention and grants the host role only `CreateLogStream` and
+`PutLogEvents`. Docker cannot create the group. Application secret values are
+loaded from four non-symlinked, root-owned `0600` files beneath a root-owned
+`0700` directory outside every immutable release.
 
 ## Staged live plan
 

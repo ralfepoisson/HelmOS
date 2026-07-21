@@ -1,8 +1,9 @@
 # HelmOS consolidated EC2 deployment guide
 
-HelmOS targets the shared personal-projects EC2 host as three digest-pinned
-containers managed by Docker Compose. Static marketing and Angular assets remain
-on the existing private S3 bucket behind CloudFront. This guide describes the
+HelmOS targets the shared personal-projects EC2 host as four digest-pinned
+containers managed by Docker Compose. The existing marketing site source that
+was published to S3/CloudFront is now packaged as a static ARM64 web image for
+the shared ALB. This guide describes the
 repository-owned release path; every live AWS, DNS, Apache, database-role, or
 host change remains separately approval-gated.
 
@@ -40,11 +41,22 @@ Read-only discovery on 2026-07-20 established:
 - `agent-gateway`, published only on `127.0.0.1:8000`, connected to the same two
   networks;
 - `litellm`, reachable only as `litellm:4000` on the private app network.
+- `marketing-site`, a non-root read-only Nginx image published only on
+  `127.0.0.1:8081`, serving the marketing site at `/`, the production Angular
+  strategy application at `/app/`, and the exact marker
+  `helmos-marketing-site ready` from `/healthz`.
 
 Each service uses `restart: unless-stopped`, an init process, explicit CPU,
-memory and PID limits, bounded JSON logs, `no-new-privileges`, and an image
+memory and PID limits, CloudWatch `awslogs`, `no-new-privileges`, and an image
 reference pinned by ECR digest. Compose health checks call dependency-aware
 readiness endpoints, not process-only liveness endpoints.
+
+The log group is configured by `HELMOS_AWSLOGS_GROUP` (default
+`/personal-projects/helmos`) and region by `HELMOS_AWS_REGION` (default
+`eu-west-1`). Docker is forbidden from creating the group. Shared infrastructure
+already retains it for seven days; `deploy/aws/consolidation.yaml` only grants
+the host role stream-create and event-write permissions against that named
+group. Container-name tags keep each stream attributable.
 
 Redis is intentionally omitted. The repository declares Redis configuration and
 a dependency but contains no Redis client use; the current ElastiCache instance
@@ -102,6 +114,12 @@ it is not permission to recreate tables.
 1. `/api/v1/*` to `127.0.0.1:8000` (FastAPI);
 2. broader `/api/*` to `127.0.0.1:3001` (Node).
 
+A separate name-based vhost proxies both `helm-os.ai` and `www.helm-os.ai` to
+`127.0.0.1:8081`. The shared ALB must forward all three hostnames to Apache
+port 8080. API target health uses `/api/ready` with the `api.helm-os.ai` host;
+marketing health uses `/healthz` with the `helm-os.ai` host and must return the
+exact marker `helmos-marketing-site ready`.
+
 The vhost preserves the forwarded scheme, host, and client address, supports
 streaming and WebSocket upgrade, and applies reviewed upload and proxy timeouts.
 Enable only the Apache modules listed by the deployment preflight. The ALB
@@ -111,11 +129,34 @@ legacy website answers.
 
 ## Secrets
 
-No release file contains secret values. The host loads exact Secrets Manager
-entries through its instance role or reads root-owned mode-0600 files under the
-application secret directory. Do not source AWS credential files or place
+No release file contains secret values. The host secret loader may fetch exact
+Secrets Manager entries through its instance role, but it must write application
+inputs beneath `/srv/apps/helmos/secrets`, a non-symlinked root-owned `0700`
+directory outside every release. The four required non-symlinked files are
+`node-api.env`, `agent-gateway.env`, `litellm.env`, and `migrator.env`; every file
+must be owned by root with mode exactly `0600`. Do not source AWS credential files or place
 secrets in Compose YAML, image layers, command lines, manifests, build metadata,
 or logs.
+
+The production secret-key contract is:
+
+- `node-api.env`: `DATABASE_URL`, one of `LIFE2_JWT_SECRET` or
+  `LIFE2_JWT_PUBLIC_KEY`, `JINA_API_KEY` when embeddings are enabled, and
+  `KNOWLEDGE_BASE_TOOL_API_KEY` when gateway tools call Node;
+- `agent-gateway.env`: `HELMOS_DATABASE_URL`,
+  `HELMOS_REGISTRY_DATABASE_URL`, `HELMOS_LITELLM_API_KEY`, optional
+  `HELMOS_LANGSMITH_API_KEY`, optional `JINA_API_KEY`, and
+  `KNOWLEDGE_BASE_TOOL_API_KEY` when those tools are enabled;
+- `litellm.env`: `LITELLM_MASTER_KEY` plus the exact enabled provider keys such
+  as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`;
+- `migrator.env`: migration-role `DATABASE_URL` only.
+
+Database URLs must select the `helmos` schema and the role appropriate to the
+file. Values must never appear in operator shell history or release metadata.
+The browser's non-secret production endpoints are baked into the immutable web
+image (`helm-os.ai/app`, `api.helm-os.ai`, and `auth.life-sqrd.com`) and are
+covered by its digest; changing them requires a new release rather than a host
+file mutation.
 
 The non-secret environment contract is documented in
 `deploy/compose.env.example`; the deploy script normally exports those values
@@ -135,7 +176,9 @@ Run:
 
 The script verifies the repository, records the full commit and dirty state,
 runs Node, Python, Prisma, Angular, UI, deployment-script and formatting/lint
-checks, and build-tests all three images for `linux/arm64`. Use
+checks, runs a tracked-file secret scan, and build-tests all four images for
+`linux/arm64`. The marketing image is then run as a real read-only container;
+CI verifies `/healthz`, the landing page title, and numeric non-root user 101. Use
 `--skip-docker` only for a focused local diagnostic, never as a production
 release gate. `PYTHONWARNINGS=error` promotes Python warnings to failures.
 Because this checkout lives on externally mounted storage, the frontend gate
@@ -153,13 +196,18 @@ AWS_REGION=eu-west-1 ./scripts/build-release.sh
 The build uses the immutable tag `git-<full-sha>`, pushes through Buildx, then
 resolves each ECR SHA-256 digest. It writes
 `dist/releases/<sha>/release-manifest.json` containing only the commit, dirty
-flag, digest references, configuration checksum, latest Prisma migration id and
-UTC timestamp. `SHA256SUMS` covers the manifest and deployment configuration.
+flag, four digest references, configuration checksum, latest Prisma migration id
+and UTC timestamp. Schema-version-2 manifests require the marketing digest;
+schema-version-1 manifests remain accepted only so emergency rollback to a
+pre-marketing release still works. `SHA256SUMS` covers the manifest and deployment configuration.
 The deployment archive disables macOS copyfile metadata and excludes AppleDouble
 `._*` entries so the host receives exactly the files covered by that checksum.
 Docker image tar files are never part of the release transport.
 
-The three ECR repositories still belong to the drifted old foundation stack.
+The three pre-existing ECR repositories still belong to the drifted old
+foundation stack. The fourth immutable `helmos/prod/web` repository and retained
+`/personal-projects/helmos` log group are shared-infrastructure inputs: this
+repository references them and must not create duplicates.
 `deploy/aws/consolidation.yaml` is the future retained owner and host-access
 policy. Follow `deploy/aws/README.md`; do not delete the old stack until the
 repositories have been retained/imported and a reviewed change set confirms the
@@ -185,9 +233,10 @@ configuration through `ssh personal-projects` to
 5. authenticates to ECR with the instance role and pulls immutable digests;
 6. runs `prisma migrate status`, then `prisma migrate deploy` in a one-shot
    container;
-7. starts Compose and waits for all dependency-aware health checks;
+7. starts Compose and waits for all four health checks;
 8. inspects bounded recent logs and probes both loopback services;
-9. probes the public ALB/WAF route and verifies HelmOS-specific content;
+9. probes the public API and marketing ALB/WAF routes and verifies exact
+   HelmOS-specific content;
 10. atomically switches `/srv/apps/helmos/current` only after success;
 11. writes a deployment record under `/srv/apps/helmos/deployments/` and retains
     at least the previous two immutable releases.
@@ -226,7 +275,7 @@ Repository completion does not authorize these actions:
 - add EC2 IAM permissions, ALB target groups/rules, or DNS changes;
 - build/push/deploy a release;
 - re-enable any writer or schedule;
-- modify CloudFront API origins;
+- modify CloudFront/S3 origins or distributions;
 - scale/delete ECS, remove ElastiCache, delete the old ALB, or reconcile/delete
   either old CloudFormation stack.
 

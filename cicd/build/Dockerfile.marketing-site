@@ -1,0 +1,41 @@
+FROM node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 AS build
+
+WORKDIR /build
+COPY src/web/package.json src/web/package-lock.json ./
+RUN npm ci
+
+COPY src/web/index.html ./index.html
+COPY src/web/app ./app
+COPY src/web/assets ./assets
+RUN mkdir -p /site/node_modules/bootstrap/dist/css /site/node_modules/angular /site/node_modules/angular-route \
+    && cp index.html /site/index.html \
+    && cp -R app assets /site/ \
+    && cp node_modules/bootstrap/dist/css/bootstrap.min.css /site/node_modules/bootstrap/dist/css/bootstrap.min.css \
+    && cp node_modules/angular/angular.min.js /site/node_modules/angular/angular.min.js \
+    && cp node_modules/angular-route/angular-route.min.js /site/node_modules/angular-route/angular-route.min.js
+
+FROM node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 AS strategy-app-build
+
+WORKDIR /build
+COPY src/webapp/package.json src/webapp/package-lock.json ./
+RUN npm ci
+COPY src/webapp/ ./
+RUN npm run build -- --configuration production --output-path /strategy-app --base-href /app/ \
+    && printf '%s\n' \
+      "window.__HELMOS_CONFIG__ = Object.assign({" \
+      "  authServiceSignInUrl: 'https://auth.life-sqrd.com/'," \
+      "  authServiceApplicationId: ''," \
+      "  authServiceSignOutUrl: 'https://auth.life-sqrd.com/logout'," \
+      "  appBaseUrl: 'https://helm-os.ai/app/'," \
+      "  apiBaseUrl: 'https://api.helm-os.ai'" \
+      "}, window.__HELMOS_CONFIG__ || {});" \
+      > /strategy-app/browser/helmos-config.js
+
+FROM nginxinc/nginx-unprivileged:1.29.5-alpine3.23@sha256:42a7d7f2ee23e9f5a1dcdf3647ba5c585bbd18f79e79cd817e70e8cd61c55779
+
+COPY cicd/build/marketing-site.nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build --chown=101:101 /site /usr/share/nginx/html
+COPY --from=strategy-app-build --chown=101:101 /strategy-app/browser /usr/share/nginx/html/app
+
+EXPOSE 8080
+USER 101

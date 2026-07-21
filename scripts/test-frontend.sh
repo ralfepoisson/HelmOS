@@ -48,8 +48,8 @@ done
 (
   cd "${frontend_workdir}"
   npm ci
-  npm test -- --watch=false
-  npm run build -- --configuration production
+  "${root}/scripts/run-frontend-command.mjs" --mode=test -- npm test -- --watch=false
+  "${root}/scripts/run-frontend-command.mjs" --mode=build -- npm run build -- --configuration production
   if [[ "${HELMOS_CI_UI_TESTS:-1}" == "1" ]]; then
     npm exec -- playwright install chromium
     npm run ui:test

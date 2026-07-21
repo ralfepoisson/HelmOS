@@ -25,10 +25,11 @@ registry="${expected_account}.dkr.ecr.${aws_region}.amazonaws.com"
 node_repo="${HELMOS_NODE_API_ECR_REPOSITORY:-helmos/prod/node-api}"
 gateway_repo="${HELMOS_AGENT_GATEWAY_ECR_REPOSITORY:-helmos/prod/agent-gateway}"
 litellm_repo="${HELMOS_LITELLM_ECR_REPOSITORY:-helmos/prod/litellm}"
+marketing_repo="${HELMOS_MARKETING_SITE_ECR_REPOSITORY:-helmos/prod/web}"
 
 "${SCRIPT_DIR}/ci.sh" --release
 
-for repository in "${node_repo}" "${gateway_repo}" "${litellm_repo}"; do
+for repository in "${node_repo}" "${gateway_repo}" "${litellm_repo}" "${marketing_repo}"; do
   aws ecr describe-repositories --region "${aws_region}" --repository-names "${repository}" >/dev/null
 done
 aws ecr get-login-password --region "${aws_region}" \
@@ -37,6 +38,7 @@ aws ecr get-login-password --region "${aws_region}" \
 docker buildx build --platform linux/arm64 --push -f "${root}/Dockerfile.backend" -t "${registry}/${node_repo}:${image_tag}" "${root}"
 docker buildx build --platform linux/arm64 --push -f "${root}/cicd/build/Dockerfile.agent-gateway" -t "${registry}/${gateway_repo}:${image_tag}" "${root}"
 docker buildx build --platform linux/arm64 --push -f "${root}/cicd/build/Dockerfile.litellm" -t "${registry}/${litellm_repo}:${image_tag}" "${root}"
+docker buildx build --platform linux/arm64 --push -f "${root}/cicd/build/Dockerfile.marketing-site" -t "${registry}/${marketing_repo}:${image_tag}" "${root}"
 
 resolve_digest() {
   local repository="$1"
@@ -62,6 +64,7 @@ export HELMOS_GIT_DIRTY=false
 export HELMOS_NODE_API_IMAGE="$(resolve_digest "${node_repo}")"
 export HELMOS_AGENT_GATEWAY_IMAGE="$(resolve_digest "${gateway_repo}")"
 export HELMOS_LITELLM_IMAGE="$(resolve_digest "${litellm_repo}")"
+export HELMOS_MARKETING_SITE_IMAGE="$(resolve_digest "${marketing_repo}")"
 export HELMOS_CONFIG_SHA256="$(helmos_config_sha256 "${root}")"
 export HELMOS_MIGRATION_ID="$(helmos_latest_migration_id "${root}")"
 "${SCRIPT_DIR}/generate-release-manifest.sh" >/dev/null

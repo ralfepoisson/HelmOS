@@ -129,8 +129,7 @@ package "Consolidated EC2 Production" {
   [Route 53]
   [ACM]
   [AWS WAF]
-  [CloudFront]
-  [S3 Website Bucket]
+  [Legacy CloudFront and S3]
   [Marketing Site Files]
   [Strategy App Files (/app)]
   [Shared Application Load Balancer]
@@ -138,15 +137,18 @@ package "Consolidated EC2 Production" {
   [Docker Compose - Node API]
   [Docker Compose - Agent Gateway]
   [Docker Compose - LiteLLM]
+  [Docker Compose - Marketing Site]
   [Systemd Idea Foundry Timer]
   [Immutable Release Manager]
   [PostgreSQL 18.4 Container]
   [ECR]
   [Secrets Manager]
+  [Root-owned 0600 Env Files]
+  [CloudWatch Logs - 7 days]
   [Backed-up /srv Storage]
 }
 
-[Marketing Website] --> [CloudFront] : helm-os.ai and www.helm-os.ai
+[Marketing Website] --> [Docker Compose - Marketing Site] : immutable static site image
 [Angular UI] --> [Angular Dev Proxy] : local /api and /api/v1
 [Angular UI] --> [Auth Callback & Route Guards] : restore session, route gating
 [Angular UI] --> [Root Idea Selection Redirect] : decide / entry based on saved ideas
@@ -335,15 +337,15 @@ package "Consolidated EC2 Production" {
 [Fixture Registry Sync] --> [Gateway Runtime PostgreSQL]
 
 [Route 53] --> [ACM]
-[Route 53] --> [CloudFront]
-[CloudFront] --> [S3 Website Bucket]
-[S3 Website Bucket] --> [Marketing Site Files]
-[S3 Website Bucket] --> [Strategy App Files (/app)]
-[CloudFront] --> [Shared Application Load Balancer] : /api and /api/v1
+[Legacy CloudFront and S3] ..> [Marketing Site Files] : former static publication path
+[Route 53] --> [Shared Application Load Balancer] : root, www, and api hostnames after cutover
 [AWS WAF] --> [Shared Application Load Balancer] : inspect public requests
-[Shared Application Load Balancer] --> [Apache :8080] : api.helm-os.ai host rule
+[Shared Application Load Balancer] --> [Apache :8080] : root, www, and api host rules
 [Apache :8080] --> [Docker Compose - Agent Gateway] : /api/v1 first, loopback :8000
 [Apache :8080] --> [Docker Compose - Node API] : /api second, loopback :3001
+[Apache :8080] --> [Docker Compose - Marketing Site] : root and www, loopback :8081
+[Docker Compose - Marketing Site] --> [Marketing Site Files] : /
+[Docker Compose - Marketing Site] --> [Strategy App Files (/app)] : /app/
 [Docker Compose - Node API] --> [Docker Compose - Agent Gateway] : private Compose network
 [Docker Compose - Agent Gateway] --> [Docker Compose - LiteLLM] : private Compose network
 [Docker Compose - Node API] --> [PostgreSQL 18.4 Container] : helmos schema, least-privilege role
@@ -358,7 +360,15 @@ package "Consolidated EC2 Production" {
 [Immutable Release Manager] --> [Docker Compose - Node API] : digest-pinned release
 [Immutable Release Manager] --> [Docker Compose - Agent Gateway] : digest-pinned release
 [Immutable Release Manager] --> [Docker Compose - LiteLLM] : digest-pinned release
+[Immutable Release Manager] --> [Docker Compose - Marketing Site] : digest-pinned release
 [ECR] --> [Immutable Release Manager] : host pulls immutable image digests
-[Secrets Manager] --> [Immutable Release Manager] : exact secret references only
+[Secrets Manager] --> [Root-owned 0600 Env Files] : approved host-side materialization
+[Root-owned 0600 Env Files] --> [Docker Compose - Node API] : env_file outside releases
+[Root-owned 0600 Env Files] --> [Docker Compose - Agent Gateway] : env_file outside releases
+[Root-owned 0600 Env Files] --> [Docker Compose - LiteLLM] : env_file outside releases
+[Docker Compose - Node API] --> [CloudWatch Logs - 7 days] : awslogs
+[Docker Compose - Agent Gateway] --> [CloudWatch Logs - 7 days] : awslogs
+[Docker Compose - LiteLLM] --> [CloudWatch Logs - 7 days] : awslogs
+[Docker Compose - Marketing Site] --> [CloudWatch Logs - 7 days] : awslogs
 
 @enduml

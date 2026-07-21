@@ -31,6 +31,8 @@ fi
 
 printf 'HelmOS CI commit=%s dirty=%s release=%s\n' "${git_sha}" "${dirty}" "${release_mode}"
 
+"${root}/scripts/scan-secrets.sh"
+
 helmos_require_command npm
 helmos_require_command jq
 
@@ -84,6 +86,8 @@ if [[ "${skip_docker}" == false ]]; then
   docker run --rm --entrypoint python helmos-ci/agent-gateway:test \
     -c 'from app.config.settings import Settings; Settings(_env_file=())'
   docker buildx build --platform linux/arm64 --load -f "${root}/cicd/build/Dockerfile.litellm" -t helmos-ci/litellm:test "${root}"
+  docker buildx build --platform linux/arm64 --load -f "${root}/cicd/build/Dockerfile.marketing-site" -t helmos-ci/marketing-site:test "${root}"
+  "${root}/scripts/smoke-marketing-site-image.sh" helmos-ci/marketing-site:test
 fi
 
 printf 'HelmOS CI passed for %s\n' "${git_sha}"

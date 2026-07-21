@@ -8,10 +8,12 @@ x-service-defaults: &service-defaults
   read_only: true
   pids_limit: 256
   logging:
-    driver: json-file
+    driver: awslogs
     options:
-      max-size: "10m"
-      max-file: "3"
+      awslogs-region: ${HELMOS_AWS_REGION:-eu-west-1}
+      awslogs-group: ${HELMOS_AWSLOGS_GROUP:-/personal-projects/helmos}
+      awslogs-create-group: "false"
+      tag: "{{.Name}}"
   tmpfs:
     - /tmp:rw,noexec,nosuid,size=128m
 
@@ -100,6 +102,30 @@ services:
       timeout: 5s
       retries: 12
       start_period: 45s
+
+  marketing-site:
+    <<: *service-defaults
+    image: ${MARKETING_SITE_IMAGE:?MARKETING_SITE_IMAGE must be an immutable digest reference}
+    ports:
+      - 127.0.0.1:8081:8080
+    networks:
+      - app
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - --quiet
+        - --output-document=-
+        - http://127.0.0.1:8080/healthz
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
 
 networks:
   app:

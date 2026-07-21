@@ -13,6 +13,7 @@ git_dirty="${HELMOS_GIT_DIRTY:?HELMOS_GIT_DIRTY is required}"
 node_image="${HELMOS_NODE_API_IMAGE:?HELMOS_NODE_API_IMAGE is required}"
 gateway_image="${HELMOS_AGENT_GATEWAY_IMAGE:?HELMOS_AGENT_GATEWAY_IMAGE is required}"
 litellm_image="${HELMOS_LITELLM_IMAGE:?HELMOS_LITELLM_IMAGE is required}"
+marketing_image="${HELMOS_MARKETING_SITE_IMAGE:?HELMOS_MARKETING_SITE_IMAGE is required}"
 config_sha="${HELMOS_CONFIG_SHA256:?HELMOS_CONFIG_SHA256 is required}"
 migration_id="${HELMOS_MIGRATION_ID:?HELMOS_MIGRATION_ID is required}"
 built_at="${HELMOS_RELEASE_TIMESTAMP:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
@@ -23,6 +24,7 @@ built_at="${HELMOS_RELEASE_TIMESTAMP:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 helmos_validate_digest_ref "${node_image}"
 helmos_validate_digest_ref "${gateway_image}"
 helmos_validate_digest_ref "${litellm_image}"
+helmos_validate_digest_ref "${marketing_image}"
 
 mkdir -p "${release_dir}"
 jq -n \
@@ -34,8 +36,9 @@ jq -n \
   --arg nodeApi "${node_image}" \
   --arg agentGateway "${gateway_image}" \
   --arg litellm "${litellm_image}" \
+  --arg marketingSite "${marketing_image}" \
   '{
-    schemaVersion: 1,
+    schemaVersion: 2,
     commit: $commit,
     dirty: $dirty,
     builtAt: $builtAt,
@@ -44,7 +47,8 @@ jq -n \
     images: {
       nodeApi: $nodeApi,
       agentGateway: $agentGateway,
-      litellm: $litellm
+      litellm: $litellm,
+      marketingSite: $marketingSite
     }
   }' > "${release_dir}/release-manifest.json"
 

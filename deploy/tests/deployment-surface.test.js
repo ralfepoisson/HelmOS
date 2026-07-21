@@ -8,7 +8,7 @@ const test = require("node:test");
 const ROOT = path.resolve(__dirname, "../..");
 const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), "utf8");
 
-test("compose defines the hardened three-service topology", () => {
+test("compose defines the hardened four-service topology with CloudWatch logging", () => {
   const composePath = path.join(ROOT, "deploy/compose.yaml");
   const digest = `sha256:${"a".repeat(64)}`;
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "helmos-compose-test-"));
@@ -22,8 +22,11 @@ test("compose defines the hardened three-service topology", () => {
     NODE_API_IMAGE: `example.invalid/node@${digest}`,
     AGENT_GATEWAY_IMAGE: `example.invalid/gateway@${digest}`,
     LITELLM_IMAGE: `example.invalid/litellm@${digest}`,
+    MARKETING_SITE_IMAGE: `example.invalid/marketing@${digest}`,
     HELMOS_SECRET_ROOT: secretRoot,
     HELMOS_DATA_ROOT: path.join(tempRoot, "data"),
+    HELMOS_AWSLOGS_GROUP: "/personal-projects/helmos",
+    HELMOS_AWS_REGION: "eu-west-1",
   };
   const output = execFileSync(
     "docker",
@@ -34,22 +37,32 @@ test("compose defines the hardened three-service topology", () => {
     },
   );
 
-  assert.deepEqual(output.trim().split("\n").sort(), ["agent-gateway", "litellm", "node-api"]);
+  assert.deepEqual(output.trim().split("\n").sort(), [
+    "agent-gateway",
+    "litellm",
+    "marketing-site",
+    "node-api",
+  ]);
   const compose = read("deploy/compose.yaml");
   assert.doesNotMatch(compose, /^\s{2}redis:/m);
   assert.match(compose, /personal-projects-postgresql:\s*\n\s+external: true/);
   assert.match(compose, /127\.0\.0\.1:3001:3001/);
   assert.match(compose, /127\.0\.0\.1:8000:8000/);
+  assert.match(compose, /127\.0\.0\.1:8081:8080/);
   assert.doesNotMatch(compose, /4000:4000/);
+  assert.match(compose, /HELMOS_AWSLOGS_GROUP:-\/personal-projects\/helmos/);
   const rendered = execFileSync("docker", ["compose", "-f", composePath, "config"], {
     encoding: "utf8",
     env,
   });
-  // Three services plus the rendered x-service-defaults extension carry these values.
-  assert.equal((rendered.match(/no-new-privileges:true/g) || []).length, 4);
-  assert.equal((rendered.match(/restart: unless-stopped/g) || []).length, 4);
-  assert.equal((rendered.match(/init: true/g) || []).length, 4);
-  assert.equal((rendered.match(/max-size: 10m/g) || []).length, 4);
+  // Four services plus the rendered x-service-defaults extension carry these values.
+  assert.equal((rendered.match(/no-new-privileges:true/g) || []).length, 5);
+  assert.equal((rendered.match(/restart: unless-stopped/g) || []).length, 5);
+  assert.equal((rendered.match(/init: true/g) || []).length, 5);
+  assert.equal((rendered.match(/driver: awslogs/g) || []).length, 5);
+  assert.equal((rendered.match(/awslogs-group: \/personal-projects\/helmos/g) || []).length, 5);
+  assert.equal((rendered.match(/awslogs-region: eu-west-1/g) || []).length, 5);
+  assert.doesNotMatch(rendered, /awslogs-create-group: "?true"?/);
   fs.rmSync(tempRoot, { recursive: true, force: true });
 });
 
@@ -59,13 +72,16 @@ test("compose documents a secret-free operator environment contract", () => {
     "NODE_API_IMAGE=",
     "AGENT_GATEWAY_IMAGE=",
     "LITELLM_IMAGE=",
+    "MARKETING_SITE_IMAGE=",
     "HELMOS_DATA_ROOT=",
     "HELMOS_SECRET_ROOT=",
+    "HELMOS_AWSLOGS_GROUP=",
+    "HELMOS_AWS_REGION=",
   ]) {
     assert.ok(example.includes(required), `missing Compose environment key: ${required}`);
   }
   assert.doesNotMatch(example, /password|token|api[_-]?key|credential/i);
-  assert.equal((example.match(/@sha256:[0-9a-f]{64}/g) || []).length, 3);
+  assert.equal((example.match(/@sha256:[0-9a-f]{64}/g) || []).length, 4);
 });
 
 test("Apache sends FastAPI paths before the broad Node route", () => {
@@ -79,6 +95,9 @@ test("Apache sends FastAPI paths before the broad Node route", () => {
   assert.match(apache, /ProxyPass \/api\/ http:\/\/127\.0\.0\.1:3001\/api\//);
   assert.match(apache, /upgrade=websocket/);
   assert.match(apache, /flushpackets=on/);
+  assert.match(apache, /ServerName helm-os\.ai/);
+  assert.match(apache, /ServerAlias www\.helm-os\.ai/);
+  assert.match(apache, /ProxyPass \/ http:\/\/127\.0\.0\.1:8081\//);
 });
 
 test("Idea Foundry timer is persistent and its one-shot is locked and bounded", () => {
@@ -98,6 +117,7 @@ test("host deployment and rollback scripts are syntactically valid and enforce r
     "deploy/bin/deploy-release",
     "deploy/bin/rollback-release",
     "deploy/bin/bootstrap-db-roles",
+    "deploy/bin/validate-secret-files",
   ]) {
     execFileSync("bash", ["-n", path.join(ROOT, script)]);
   }
@@ -118,6 +138,10 @@ test("host deployment and rollback scripts are syntactically valid and enforce r
     "release-manifest.json",
     "deploy/compose.yaml",
     "find deploy -type f ! -path 'deploy/aws/*'",
+    "MARKETING_SITE_IMAGE",
+    "probe_marketing http://127.0.0.1:8081/healthz",
+    "probe_marketing \"$PUBLIC_MARKETING_READY_URL\"",
+    "validate-secret-files",
   ]) {
     assert.ok(deploy.includes(required), `missing deploy safeguard: ${required}`);
   }
@@ -126,6 +150,10 @@ test("host deployment and rollback scripts are syntactically valid and enforce r
   assert.match(deploy, /if \(\.dirty \| type\) == "boolean" then \.dirty/);
   assert.match(deploy, /\.service == \$service/);
   assert.match(deploy, /probe_ready "\$PUBLIC_READY_URL" helmos-node-api/);
+  const secretValidator = read("deploy/bin/validate-secret-files");
+  assert.match(secretValidator, /"\$mode" = 600/);
+  assert.match(secretValidator, /stat -c '%U'/);
+  assert.match(secretValidator, /! -L/);
 
   const rollback = read("deploy/bin/rollback-release");
   assert.match(rollback, /database migrations are not reversed/i);

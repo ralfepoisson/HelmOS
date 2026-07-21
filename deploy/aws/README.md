@@ -4,11 +4,20 @@ This directory describes the AWS resources that remain necessary after HelmOS
 moves from ECS to the consolidated EC2 host. Applying it is a live AWS change
 and requires explicit approval.
 
-`consolidation.yaml` deliberately retains all three ECR repositories on stack
-deletion or replacement, enables scan-on-push and lifecycle retention, and
-grants the existing EC2 host role only ECR pull actions plus reads of explicitly
-listed HelmOS secret ARNs. It does not grant application S3 access because the
-initial deployment uses the backed-up local knowledge-base directory.
+`consolidation.yaml` deliberately retains the three pre-existing application
+ECR repositories on stack deletion or replacement, enables scan-on-push and
+lifecycle retention, references the separately provisioned shared web
+repository, and grants the existing EC2 host role only ECR pull actions plus
+reads of explicitly listed HelmOS secret ARNs. It does not grant application S3
+access because the initial deployment uses the backed-up local knowledge-base
+directory.
+
+Shared infrastructure already owns immutable ECR repository `helmos/prod/web`
+and retained log group `/personal-projects/helmos` with seven-day retention.
+This template takes their names as inputs and grants the host role only image
+pull plus log stream/event writes; it deliberately does not create either
+resource. Docker Compose sets `awslogs-create-group=false`, so retention and
+deletion policy cannot silently drift into Docker daemon behaviour.
 
 The repositories currently belong to the drifted `helmos-foundation` stack.
 Do not create this stack normally: the repository names already exist. First

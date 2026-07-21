@@ -31,11 +31,13 @@ assert_file "${ROOT_DIR}/scripts/build-release.sh"
 assert_file "${ROOT_DIR}/scripts/deploy.sh"
 assert_file "${ROOT_DIR}/scripts/rollback.sh"
 assert_file "${ROOT_DIR}/scripts/validate-prisma.sh"
+assert_file "${ROOT_DIR}/scripts/scan-secrets.sh"
 assert_file "${ROOT_DIR}/scripts/lib/release-common.sh"
 
 assert_contains "${ROOT_DIR}/scripts/lib/release-common.sh" 'git .*rev-parse --show-toplevel'
 assert_contains "${ROOT_DIR}/scripts/ci.sh" 'git .*status --porcelain'
 assert_contains "${ROOT_DIR}/scripts/ci.sh" 'scripts/validate-prisma[.]sh'
+assert_contains "${ROOT_DIR}/scripts/ci.sh" 'scripts/scan-secrets[.]sh'
 assert_contains "${ROOT_DIR}/scripts/validate-prisma.sh" 'prisma validate'
 assert_contains "${ROOT_DIR}/scripts/ci.sh" 'PYTHONWARNINGS=error'
 assert_contains "${ROOT_DIR}/scripts/ci.sh" 'test:backend'
@@ -48,6 +50,7 @@ assert_contains "${ROOT_DIR}/scripts/build-release.sh" 'image_tag="git-[$][{]git
 assert_contains "${ROOT_DIR}/scripts/build-release.sh" '--platform linux/arm64'
 assert_contains "${ROOT_DIR}/scripts/build-release.sh" '--push'
 assert_contains "${ROOT_DIR}/scripts/build-release.sh" 'imageDigest'
+assert_contains "${ROOT_DIR}/scripts/build-release.sh" 'helmos/prod/web'
 assert_contains "${ROOT_DIR}/scripts/build-release.sh" 'sha256:'
 assert_contains "${ROOT_DIR}/scripts/build-release.sh" 'release-manifest.json'
 assert_not_contains "${ROOT_DIR}/scripts/build-release.sh" 'docker save'
@@ -74,6 +77,7 @@ HELMOS_GIT_DIRTY='false' \
 HELMOS_NODE_API_IMAGE='example/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
 HELMOS_AGENT_GATEWAY_IMAGE='example/gateway@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' \
 HELMOS_LITELLM_IMAGE='example/litellm@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' \
+HELMOS_MARKETING_SITE_IMAGE='example/marketing@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' \
 HELMOS_CONFIG_SHA256='dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd' \
 HELMOS_MIGRATION_ID='20260411110000_add_idea_candidate_refinement_redirects' \
   "${ROOT_DIR}/scripts/generate-release-manifest.sh"
@@ -82,6 +86,7 @@ assert_file "$manifest"
 jq -e '.commit == "0123456789abcdef0123456789abcdef01234567"' "$manifest" >/dev/null
 jq -e '.dirty == false' "$manifest" >/dev/null
 jq -e '.images.nodeApi | endswith("@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")' "$manifest" >/dev/null
+jq -e '.images.marketingSite | endswith("@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")' "$manifest" >/dev/null
 jq -e '.configSha256 == "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"' "$manifest" >/dev/null
 jq -e '.migrationId == "20260411110000_add_idea_candidate_refinement_redirects"' "$manifest" >/dev/null
 assert_not_contains "$manifest" 'password|secret|token|api[_-]?key|credential'

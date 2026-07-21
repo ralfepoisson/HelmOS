@@ -265,10 +265,14 @@ types, and agent access patterns.
 ## Production deployment
 
 The active repository target is the consolidated personal-projects ARM64 EC2
-host: Apache fronts a hardened three-service Docker Compose stack, PostgreSQL is
-reused through its private external Docker network, and releases are immutable
-ECR digests tied to a clean full Git commit. Static web assets remain on
-S3/CloudFront.
+host: Apache fronts a hardened four-service Docker Compose stack (marketing
+site, Node API, Agent Gateway, and LiteLLM), PostgreSQL is reused through its
+private external Docker network, and releases are immutable ECR digests tied to
+a clean full Git commit. The former S3/CloudFront marketing source is packaged
+as the fourth image and served through the shared ALB after an approved cutover.
+Container logs use the retained `/personal-projects/helmos` CloudWatch Logs group with
+seven-day retention. Application secrets are supplied only by root-owned
+`0600` env files outside immutable release directories.
 
 Run `./scripts/ci.sh` for the complete local gate. Production release creation,
 upload, deployment and rollback are documented in
