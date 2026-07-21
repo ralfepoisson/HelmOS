@@ -140,5 +140,16 @@ test("database bootstrap separates migration, Node, and gateway privileges", () 
   assert.match(sql, /helmos_gateway_access/);
   assert.match(sql, /REVOKE CREATE ON SCHEMA public FROM PUBLIC/);
   assert.match(sql, /gateway_agent_runs/);
+  assert.match(sql, /helmos_node_access TO helmos_node WITH INHERIT TRUE, SET FALSE/);
+  assert.match(sql, /GRANT USAGE ON SCHEMA helmos TO helmos_node_access/);
+  assert.doesNotMatch(sql, /GRANT (?:USAGE, )?CREATE ON SCHEMA helmos TO helmos_node_access/);
+  assert.match(
+    read("prisma/migrations/20260721040000_add_idea_foundry_pipeline_schedules/migration.sql"),
+    /CREATE TABLE IF NOT EXISTS "idea_foundry_pipeline_schedules"/,
+  );
+  assert.doesNotMatch(
+    read("src/backend/app/services/idea-foundry-pipeline-schedule.service.js"),
+    /CREATE (?:TABLE|INDEX)/,
+  );
   assert.doesNotMatch(sql, /PASSWORD\s+'/i);
 });

@@ -1244,3 +1244,18 @@ model CuratedOpportunity {
   @@index([ownerUserId, promotedAt])
   @@map("curated_opportunities")
 }
+
+model IdeaFoundryPipelineSchedule {
+  id              String    @id @db.Uuid
+  ownerUserId     String    @unique @map("owner_user_id") @db.Uuid
+  enabled         Boolean   @default(false)
+  intervalMinutes Int       @default(60) @map("interval_minutes")
+  lastRunAt       DateTime? @map("last_run_at") @db.Timestamptz(6)
+  nextRunAt       DateTime? @map("next_run_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([ownerUserId], map: "idx_if_pipeline_schedules_owner_user_id")
+  @@index([nextRunAt], map: "idx_if_pipeline_schedules_next_run_at")
+  @@map("idea_foundry_pipeline_schedules")
+}

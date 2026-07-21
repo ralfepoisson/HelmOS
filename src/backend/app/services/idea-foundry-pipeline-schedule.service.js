@@ -110,37 +110,11 @@ function computeAnchoredNextRunAt(schedule, triggeredAt) {
   return nextRunAt;
 }
 
-async function ensureIdeaFoundryPipelineScheduleTable(prisma) {
-  if (!prisma || typeof prisma.$executeRawUnsafe !== "function") {
-    return;
-  }
-
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS idea_foundry_pipeline_schedules (
-      id UUID PRIMARY KEY,
-      owner_user_id UUID NOT NULL UNIQUE,
-      enabled BOOLEAN NOT NULL DEFAULT FALSE,
-      interval_minutes INTEGER NOT NULL DEFAULT 60,
-      last_run_at TIMESTAMPTZ,
-      next_run_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await prisma.$executeRawUnsafe(
-    `CREATE INDEX IF NOT EXISTS idx_if_pipeline_schedules_owner_user_id ON idea_foundry_pipeline_schedules (owner_user_id)`,
-  );
-  await prisma.$executeRawUnsafe(
-    `CREATE INDEX IF NOT EXISTS idx_if_pipeline_schedules_next_run_at ON idea_foundry_pipeline_schedules (next_run_at)`,
-  );
-}
-
 async function loadPipelineScheduleRecord(prisma, ownerUserId) {
   if (!prisma || typeof prisma.$queryRawUnsafe !== "function") {
     return null;
   }
 
-  await ensureIdeaFoundryPipelineScheduleTable(prisma);
   const rows = await prisma.$queryRawUnsafe(
     `
       SELECT id, owner_user_id, enabled, interval_minutes, last_run_at, next_run_at, updated_at
@@ -155,8 +129,6 @@ async function loadPipelineScheduleRecord(prisma, ownerUserId) {
 }
 
 async function upsertPipelineScheduleRecord(prisma, ownerUserId, data) {
-  await ensureIdeaFoundryPipelineScheduleTable(prisma);
-
   const nextRunAt = data.nextRunAt ? toDate(data.nextRunAt) : null;
   const updatedAt = toDate(data.updatedAt) ?? new Date();
   const rows = await prisma.$queryRawUnsafe(
@@ -196,7 +168,6 @@ async function ensureDefaultAdminPipelineSchedules(prisma, currentTime) {
     return [];
   }
 
-  await ensureIdeaFoundryPipelineScheduleTable(prisma);
   const timestamp = toDate(currentTime) ?? new Date();
   const nextRunAt = computeNextRunAt(true, DEFAULT_ADMIN_INTERVAL_MINUTES, timestamp);
   const rows = await prisma.$queryRawUnsafe(
@@ -281,7 +252,6 @@ async function loadDuePipelineSchedules(prisma, currentTime) {
     return [];
   }
 
-  await ensureIdeaFoundryPipelineScheduleTable(prisma);
   const rows = await prisma.$queryRawUnsafe(
     `
       SELECT id, owner_user_id, enabled, interval_minutes, last_run_at, next_run_at, updated_at

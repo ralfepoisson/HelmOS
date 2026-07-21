@@ -232,3 +232,16 @@ test("getIdeaFoundryPipelineSchedule returns defaults when no persisted record e
   assert.equal(result.intervalMinutes, 60);
   assert.deepEqual(result.upcomingRuns, []);
 });
+
+test("runtime schedule reads never attempt migration-owned schema DDL", async () => {
+  const prisma = {
+    $executeRawUnsafe: async () => {
+      throw new Error("runtime DDL must not execute");
+    },
+    $queryRawUnsafe: async () => [],
+  };
+
+  const result = await getIdeaFoundryPipelineSchedule(prisma, "user-1");
+
+  assert.equal(result.enabled, false);
+});

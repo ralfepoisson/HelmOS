@@ -24,9 +24,9 @@ BEGIN
 END
 $groups$;
 
-GRANT helmos_migrator_access TO helmos_migrator;
-GRANT helmos_node_access TO helmos_node;
-GRANT helmos_gateway_access TO helmos_gateway;
+GRANT helmos_migrator_access TO helmos_migrator WITH INHERIT TRUE, SET FALSE;
+GRANT helmos_node_access TO helmos_node WITH INHERIT TRUE, SET FALSE;
+GRANT helmos_gateway_access TO helmos_gateway WITH INHERIT TRUE, SET FALSE;
 
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON SCHEMA helmos FROM PUBLIC;

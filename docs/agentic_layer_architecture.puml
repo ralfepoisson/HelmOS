@@ -347,6 +347,7 @@ package "Consolidated EC2 Production" {
 [Docker Compose - Node API] --> [Docker Compose - Agent Gateway] : private Compose network
 [Docker Compose - Agent Gateway] --> [Docker Compose - LiteLLM] : private Compose network
 [Docker Compose - Node API] --> [PostgreSQL 18.4 Container] : helmos schema, least-privilege role
+[Systemd Idea Foundry Timer] --> [PostgreSQL 18.4 Container] : inherited Node DML only; schedule DDL is migration-owned
 [Docker Compose - Agent Gateway] --> [PostgreSQL 18.4 Container] : explicit helmos runtime and registry URLs
 [PostgreSQL 18.4 Container] --> [Gateway Runtime PostgreSQL]
 [PostgreSQL 18.4 Container] --> [Shared Registry PostgreSQL]

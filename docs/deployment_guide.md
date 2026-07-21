@@ -77,6 +77,13 @@ Use distinct login roles:
   `helmos.agent_definitions` and `helmos.prompt_configs`;
 - a migration role used only by the one-shot release migration command.
 
+Access-role memberships are granted with inheritance enabled and `SET ROLE`
+disabled, including when the bootstrap is rerun for pre-existing `NOINHERIT`
+login roles. Runtime roles retain schema `USAGE` only: the Idea Foundry schedule
+table and indexes are Prisma-migration-owned, and the scheduler performs no DDL.
+After applying migrations to an existing database, rerun the idempotent role
+bootstrap so newly migrated Node tables receive their bounded DML grants.
+
 All three application URLs explicitly select `helmos`: Prisma uses
 `?schema=helmos`; SQLAlchemy URLs use an equivalent explicit search path.
 Production startup fails closed if a schema is missing or differs. It validates
