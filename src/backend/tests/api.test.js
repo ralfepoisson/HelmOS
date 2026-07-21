@@ -2,11 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 
-const request = require("supertest");
-
 const { createApp, getAllowedOrigins, isAllowedOrigin } = require("../app/create-app");
 const { resourceConfigs } = require("../app/api/resources");
 const { createAgentGatewayClient } = require("../app/services/agent-gateway-client");
+const { createOwnedTestRequest } = require("./helpers/owned-test-request");
 
 function encodeJwtPayload(payload) {
   return Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -53,7 +52,7 @@ test("node API allows explicitly configured production browser origins", async (
     assert.equal(isAllowedOrigin("https://example.com", allowedOrigins), false);
 
     const app = createApp({ prisma: {} });
-    const response = await request(app)
+    const response = await (await createOwnedTestRequest(app))
       .options("/api/health")
       .set("Origin", "https://helm-os.ai");
 
@@ -472,7 +471,7 @@ function buildStrategyHubWorkspaceRecord(overrides = {}) {
 
 test("GET /api/health returns a healthy status", async () => {
   const app = createApp({ prisma: {} });
-  const response = await request(app).get("/api/health");
+  const response = await (await createOwnedTestRequest(app)).get("/api/health");
 
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.body, {
@@ -490,7 +489,7 @@ test("GET /api/auth/sign-in redirects to the auth service with applicationId and
 
   try {
     const app = createApp({ prisma: {} });
-    const response = await request(app)
+    const response = await (await createOwnedTestRequest(app))
       .get("/api/auth/sign-in")
       .query({ redirect: "http://localhost:4200/#/auth/callback" });
 
@@ -531,7 +530,7 @@ test("GET /api/auth/sign-in falls back to the dev application id when none is co
 
   try {
     const app = createApp({ prisma: {} });
-    const response = await request(app)
+    const response = await (await createOwnedTestRequest(app))
       .get("/api/auth/sign-in")
       .query({ redirect: "http://localhost:4200/#/auth/callback" });
 
@@ -573,7 +572,7 @@ test("GET /api/auth/sign-in falls back to the local auth-service host when no si
 
   try {
     const app = createApp({ prisma: {} });
-    const response = await request(app)
+    const response = await (await createOwnedTestRequest(app))
       .get("/api/auth/sign-in")
       .query({ redirect: "http://localhost:4200/#/auth/callback" });
 
@@ -620,7 +619,7 @@ test("POST /api/users creates a user record", async () => {
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/users")
     .send({
       email: "founder@example.com",
@@ -646,7 +645,7 @@ test("GET /api/workspaces forwards list filters and limit", async () => {
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .get("/api/workspaces")
     .query({
       companyId: "a1fe4eb5-f7b3-4532-a485-c0a5efff57ae",
@@ -683,7 +682,7 @@ test("POST /api/chat-messages auto-assigns the next message index", async () => 
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/chat-messages")
     .send({
       threadId: "ba88a581-9fe8-4b0e-bb2e-cf491ff7a6cb",
@@ -705,7 +704,9 @@ test("PATCH /api/users rejects an empty update payload", async () => {
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).patch("/api/users/user-1").send({}));
+  const response = await withAuth(
+    (await createOwnedTestRequest(app)).patch("/api/users/user-1").send({}),
+  );
 
   assert.equal(response.statusCode, 400);
   assert.equal(response.body.error, "Update payload must contain at least one field");
@@ -726,7 +727,7 @@ test("Known Prisma-style errors are translated into API responses", async () => 
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/users")
     .send({
       email: "founder@example.com",
@@ -741,7 +742,7 @@ test("Known Prisma-style errors are translated into API responses", async () => 
 
 test("GET /api/meta exposes resources and enum metadata", async () => {
   const app = createApp({ prisma: {} });
-  const response = await request(app).get("/api/meta");
+  const response = await (await createOwnedTestRequest(app)).get("/api/meta");
 
   assert.equal(response.statusCode, 200);
   assert.equal(Array.isArray(response.body.data.resources), true);
@@ -778,7 +779,7 @@ test("GET /api/business-ideas returns workspace options", async () => {
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).get("/api/business-ideas"));
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/business-ideas"));
 
   assert.equal(response.statusCode, 200);
   assert.deepEqual(capturedArgs, {
@@ -816,7 +817,7 @@ test("POST /api/business-ideas validates the creation payload", async () => {
       },
     },
   });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/business-ideas")
     .send({
       name: "",
@@ -874,7 +875,7 @@ test("POST /api/business-ideas creates a strategy hub workspace", async () => {
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).post("/api/business-ideas").send({
+  const response = await withAuth((await createOwnedTestRequest(app)).post("/api/business-ideas").send({
     name: "Orbit Forge Labs",
     businessType: "RESEARCH_AND_DEVELOPMENT",
   }));
@@ -905,7 +906,7 @@ test("GET /api/business-ideas/:workspaceId returns the strategy hub payload", as
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).get("/api/business-ideas/workspace-existing-1"));
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/business-ideas/workspace-existing-1"));
 
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.data.workspaceOption.id, "workspace-existing-1");
@@ -937,7 +938,7 @@ test("GET /api/business-ideas/:workspaceId returns unlocked strategy tools from 
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).get("/api/business-ideas/workspace-existing-1"));
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/business-ideas/workspace-existing-1"));
 
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.body.data.workspace.availableToolIds, [
@@ -982,7 +983,11 @@ test("GET /api/business-ideas/:workspaceId/value-proposition returns the value p
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).get("/api/business-ideas/workspace-existing-1/value-proposition"));
+  const response = await withAuth(
+    (await createOwnedTestRequest(app)).get(
+      "/api/business-ideas/workspace-existing-1/value-proposition",
+    ),
+  );
 
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.data.workspace.pageTitle, "Value Proposition: Northstar Ventures");
@@ -1102,7 +1107,7 @@ test("POST /api/business-ideas/:workspaceId/value-proposition/messages runs the 
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app).post("/api/business-ideas/workspace-existing-1/value-proposition/messages").send({
+    (await createOwnedTestRequest(app)).post("/api/business-ideas/workspace-existing-1/value-proposition/messages").send({
       messageText: "Sharpen the customer profile and fit.",
     })
   );
@@ -1386,7 +1391,7 @@ test("POST /api/business-ideas/:workspaceId/ideation/messages runs the ideation 
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/business-ideas/workspace-existing-1/ideation/messages")
     .send({
       messageText: "Please sharpen the target customer definition.",
@@ -1596,7 +1601,7 @@ test("POST /api/business-ideas/:workspaceId/ideation/messages sends the exact ag
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/business-ideas/workspace-existing-1/ideation/messages")
     .send({
       messageText: "What should I do next?",
@@ -1860,7 +1865,7 @@ test("POST /api/business-ideas/:workspaceId/ideation/messages clamps an overlong
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/business-ideas/workspace-existing-1/ideation/messages")
     .send({
       messageText: "Expand the problem statement with concrete pain points.",
@@ -2002,7 +2007,7 @@ test("POST /api/business-ideas/:workspaceId/ideation/messages/retry-last resends
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app).post("/api/business-ideas/workspace-existing-1/ideation/messages/retry-last"),
+    (await createOwnedTestRequest(app)).post("/api/business-ideas/workspace-existing-1/ideation/messages/retry-last"),
   );
 
   assert.equal(response.statusCode, 200);
@@ -2123,7 +2128,7 @@ test("POST /api/business-ideas/:workspaceId/ideation/messages derives an agent r
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/business-ideas/workspace-existing-1/ideation/messages")
     .send({
       messageText: "HelmOS is an AI-powered founder platform.",
@@ -2253,7 +2258,7 @@ test("GET /api/idea-foundry/prospecting/configuration returns the persisted pros
   };
 
   const app = createApp({ prisma, agentGatewayClient: {} });
-  const response = await withAuth(request(app).get("/api/idea-foundry/prospecting/configuration"));
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/idea-foundry/prospecting/configuration"));
 
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.data.snapshot.objective.name, "Recurring compliance pain");
@@ -2386,7 +2391,7 @@ test("GET /api/idea-foundry/prospecting/contents returns the persisted pipeline 
   };
 
   const app = createApp({ prisma, agentGatewayClient: {} });
-  const response = await withAuth(request(app).get("/api/idea-foundry/prospecting/contents"));
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/idea-foundry/prospecting/contents"));
 
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.data.runtime.latestRunStatus, "COMPLETED");
@@ -2523,7 +2528,7 @@ test("GET /api/idea-foundry/prospecting/contents tolerates pre-evaluation databa
   };
 
   const app = createApp({ prisma, agentGatewayClient: {} });
-  const response = await withAuth(request(app).get("/api/idea-foundry/prospecting/contents"));
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/idea-foundry/prospecting/contents"));
 
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.data.ideaCandidates.length, 1);
@@ -2563,7 +2568,7 @@ test("GET /api/idea-foundry/proto-idea/configuration returns the persisted proto
 
   const app = createApp({ prisma, agentGatewayClient: {} });
   const response = await withAuth(
-    request(app).get("/api/idea-foundry/proto-idea/configuration"),
+    (await createOwnedTestRequest(app)).get("/api/idea-foundry/proto-idea/configuration"),
     { isAdmin: true, email: "ralfepoisson@gmail.com" }
   );
 
@@ -2605,7 +2610,7 @@ test("POST /api/idea-foundry/proto-idea/configuration saves the proto-idea extra
 
   const app = createApp({ prisma, agentGatewayClient: {} });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/proto-idea/configuration")
       .send({
         profileName: "default",
@@ -2830,7 +2835,7 @@ test("POST /api/idea-foundry/proto-idea/run executes the proto-idea agent using 
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/proto-idea/run")
       .send({ batchSize: 1 }),
     { isAdmin: true, email: "ralfepoisson@gmail.com" }
@@ -2884,7 +2889,7 @@ test("GET /api/idea-foundry/refinement/configuration returns the persisted idea 
 
   const app = createApp({ prisma, agentGatewayClient: {} });
   const response = await withAuth(
-    request(app).get("/api/idea-foundry/refinement/configuration"),
+    (await createOwnedTestRequest(app)).get("/api/idea-foundry/refinement/configuration"),
     { isAdmin: true, email: "ralfepoisson@gmail.com" }
   );
 
@@ -2962,7 +2967,7 @@ test("GET /api/idea-foundry/refinement/candidates returns persisted idea candida
 
   const app = createApp({ prisma, agentGatewayClient: {} });
   const response = await withAuth(
-    request(app).get("/api/idea-foundry/refinement/candidates"),
+    (await createOwnedTestRequest(app)).get("/api/idea-foundry/refinement/candidates"),
     { isAdmin: true, email: "ralfepoisson@gmail.com" }
   );
 
@@ -3004,7 +3009,7 @@ test("POST /api/idea-foundry/refinement/configuration saves the idea refinement 
 
   const app = createApp({ prisma, agentGatewayClient: {} });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/refinement/configuration")
       .send({
         profileName: "default",
@@ -3241,7 +3246,7 @@ test("POST /api/idea-foundry/refinement/run executes the idea refinement agent u
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/refinement/run")
       .send({ batchSize: 1 }),
     { isAdmin: true, email: "ralfepoisson@gmail.com" }
@@ -3331,7 +3336,7 @@ test("POST /api/idea-foundry/pipeline/run starts an asynchronous pipeline run fo
   });
 
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/pipeline/run")
       .send({ retryFailed: true, maxStageIterations: 5, startStage: "idea-candidates" }),
     { isAdmin: true, email: "ralfepoisson@gmail.com" }
@@ -3399,7 +3404,7 @@ test("GET /api/idea-foundry/pipeline/status returns the current backend-owned pi
     },
   });
 
-  const response = await withAuth(request(app).get("/api/idea-foundry/pipeline/status"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/idea-foundry/pipeline/status"), {
     isAdmin: true,
     email: "ralfepoisson@gmail.com",
   });
@@ -3469,7 +3474,7 @@ test("GET /api/idea-foundry/pipeline/history returns persisted run summaries for
   };
 
   const app = createApp({ prisma, agentGatewayClient: {} });
-  const response = await withAuth(request(app).get("/api/idea-foundry/pipeline/history"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/idea-foundry/pipeline/history"), {
     isAdmin: true,
     email: "ralfepoisson@gmail.com",
   });
@@ -3566,7 +3571,7 @@ test("GET /api/idea-foundry/pipeline/history/:runId returns the selected run det
   };
 
   const app = createApp({ prisma, agentGatewayClient: {} });
-  const response = await withAuth(request(app).get("/api/idea-foundry/pipeline/history/run-9"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/idea-foundry/pipeline/history/run-9"), {
     isAdmin: true,
     email: "ralfepoisson@gmail.com",
   });
@@ -3613,7 +3618,7 @@ test("GET /api/idea-foundry/pipeline/schedule returns the persisted pipeline sch
   };
 
   const app = createApp({ prisma, agentGatewayClient: {} });
-  const response = await withAuth(request(app).get("/api/idea-foundry/pipeline/schedule"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/idea-foundry/pipeline/schedule"), {
     isAdmin: true,
     email: "ralfepoisson@gmail.com",
   });
@@ -3656,7 +3661,7 @@ test("POST /api/idea-foundry/pipeline/schedule saves the pipeline schedule for t
 
   const app = createApp({ prisma, agentGatewayClient: {} });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/pipeline/schedule")
       .send({ enabled: true, intervalMinutes: 720 }),
     { isAdmin: true, email: "ralfepoisson@gmail.com" }
@@ -3914,7 +3919,7 @@ test("POST /api/idea-foundry/prospecting/configuration/run executes a full prosp
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/prospecting/configuration/run")
       .send({ snapshot: currentSnapshot })
   );
@@ -4138,7 +4143,7 @@ test("POST /api/idea-foundry/prospecting/configuration/execute runs prospecting 
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/prospecting/configuration/execute")
       .send({})
   );
@@ -4361,7 +4366,7 @@ test("POST /api/idea-foundry/prospecting/configuration/run accepts a compliant p
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/prospecting/configuration/run")
       .send({ snapshot: currentSnapshot })
   );
@@ -4419,7 +4424,7 @@ test("POST /api/idea-foundry/prospecting/configuration/run returns a clear error
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/prospecting/configuration/run")
       .send({
         snapshot: {
@@ -4511,7 +4516,7 @@ test("POST /api/idea-foundry/prospecting/configuration/run returns a clear error
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/prospecting/configuration/run")
       .send({ snapshot: currentSnapshot })
   );
@@ -4655,7 +4660,7 @@ test("POST /api/idea-foundry/prospecting/configuration/run preserves the current
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/prospecting/configuration/run")
       .send({ snapshot: currentSnapshot })
   );
@@ -4929,7 +4934,7 @@ test("POST /api/idea-foundry/prospecting/configuration/run asks the agent to rep
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/prospecting/configuration/run")
       .send({ snapshot: currentSnapshot })
   );
@@ -5080,7 +5085,7 @@ test("POST /api/idea-foundry/prospecting/configuration/run stops after three rep
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/idea-foundry/prospecting/configuration/run")
       .send({ snapshot: currentSnapshot })
   );
@@ -5195,7 +5200,7 @@ test("POST /api/business-ideas/:workspaceId/ideation/messages does not derive id
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/business-ideas/workspace-existing-1/ideation/messages")
     .send({
       messageText: "HelmOS is an AI-powered founder platform.",
@@ -5267,7 +5272,7 @@ test("POST /api/business-ideas/:workspaceId/ideation/messages rejects a pending 
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/business-ideas/workspace-existing-1/ideation/messages")
     .send({
       messageText: "Please refine the idea.",
@@ -5283,7 +5288,7 @@ for (const config of resourceConfigs) {
   test(`GET /api/${config.path} returns a list`, async () => {
     const { prisma, delegate, baseRecord } = buildCrudPrismaForConfig(config);
     const app = createApp({ prisma });
-    const response = await withAuth(request(app).get(`/api/${config.path}`));
+    const response = await withAuth((await createOwnedTestRequest(app)).get(`/api/${config.path}`));
 
     assert.equal(response.statusCode, 200);
     assert.deepEqual(response.body.data, [baseRecord]);
@@ -5298,7 +5303,7 @@ for (const config of resourceConfigs) {
   test(`POST /api/${config.path} creates a record`, async () => {
     const { prisma, delegate, fixture } = buildCrudPrismaForConfig(config);
     const app = createApp({ prisma });
-    const response = await withAuth(request(app).post(`/api/${config.path}`).send(fixture.create));
+    const response = await withAuth((await createOwnedTestRequest(app)).post(`/api/${config.path}`).send(fixture.create));
 
     assert.equal(response.statusCode, 201);
     assert.deepEqual(delegate.createCalls[0], fixture.create);
@@ -5309,7 +5314,7 @@ for (const config of resourceConfigs) {
   test(`GET /api/${config.path}/:id returns a record`, async () => {
     const { prisma, delegate } = buildCrudPrismaForConfig(config);
     const app = createApp({ prisma });
-    const response = await withAuth(request(app).get(`/api/${config.path}/test-record-id`));
+    const response = await withAuth((await createOwnedTestRequest(app)).get(`/api/${config.path}/test-record-id`));
 
     assert.equal(response.statusCode, 200);
     assert.deepEqual(delegate.findUniqueCalls[0], {
@@ -5325,7 +5330,7 @@ for (const config of resourceConfigs) {
     const { prisma, delegate, fixture } = buildCrudPrismaForConfig(config);
     const app = createApp({ prisma });
     const response = await withAuth(
-      request(app).patch(`/api/${config.path}/test-record-id`).send(fixture.update),
+      (await createOwnedTestRequest(app)).patch(`/api/${config.path}/test-record-id`).send(fixture.update),
     );
 
     assert.equal(response.statusCode, 200);
@@ -5342,7 +5347,7 @@ for (const config of resourceConfigs) {
   test(`DELETE /api/${config.path}/:id deletes a record`, async () => {
     const { prisma, delegate } = buildCrudPrismaForConfig(config);
     const app = createApp({ prisma });
-    const response = await withAuth(request(app).delete(`/api/${config.path}/test-record-id`));
+    const response = await withAuth((await createOwnedTestRequest(app)).delete(`/api/${config.path}/test-record-id`));
 
     assert.equal(response.statusCode, 204);
     assert.deepEqual(delegate.deleteCalls[0], {
@@ -5406,7 +5411,7 @@ test("GET /api/admin/logs returns filtered backend log entries", async () => {
 
   const app = createApp({ prisma });
   const response = await withAuth(
-    request(app).get("/api/admin/logs?q=widget&timeRange=30m&levels=warn,error"),
+    (await createOwnedTestRequest(app)).get("/api/admin/logs?q=widget&timeRange=30m&levels=warn,error"),
     { email: "ralfepoisson@gmail.com" },
   );
 
@@ -5469,7 +5474,7 @@ test("GET /api/admin/logs filters backend log entries by scope", async () => {
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).get("/api/admin/logs?scope=agent-test-execution"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/admin/logs?scope=agent-test-execution"), {
     email: "ralfepoisson@gmail.com",
   });
 
@@ -5506,7 +5511,7 @@ test("GET /api/admin/logs does not create a request log entry for itself", async
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).get("/api/admin/logs"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/admin/logs"), {
     email: "ralfepoisson@gmail.com",
   });
 
@@ -5564,7 +5569,7 @@ test("request logging middleware records error responses too", async () => {
   };
 
   const app = createApp({ prisma });
-  const response = await request(app).get("/api/does-not-exist");
+  const response = await (await createOwnedTestRequest(app)).get("/api/does-not-exist");
 
   assert.equal(response.statusCode, 404);
   assert.equal(prisma.logEntry.createCalls.length, 1);
@@ -5634,7 +5639,7 @@ test("GET /api/admin/agents returns persisted agents with gateway runtime metada
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app).get("/api/admin/agents"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/admin/agents"), {
     email: "ralfepoisson@gmail.com",
   });
 
@@ -5709,7 +5714,7 @@ test("GET /api/admin/agents ignores active prompt configs for similarly named ag
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app).get("/api/admin/agents"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/admin/agents"), {
     email: "ralfepoisson@gmail.com",
   });
 
@@ -5793,7 +5798,7 @@ test("GET /api/admin/agents/:id returns one persisted agent without mutating sta
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app).get("/api/admin/agents/agent-1"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/admin/agents/agent-1"), {
     email: "ralfepoisson@gmail.com",
   });
 
@@ -5834,7 +5839,7 @@ test("GET /api/admin/agents/:id returns 404 when the persisted agent is missing"
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app).get("/api/admin/agents/missing-agent"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/admin/agents/missing-agent"), {
     email: "ralfepoisson@gmail.com",
   });
 
@@ -5915,7 +5920,7 @@ test("POST /api/admin/agents creates an agent definition with its first prompt c
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .post("/api/admin/agents")
     .send({
       key: "ideation",
@@ -6019,7 +6024,7 @@ test("POST /api/admin/agents stores the first prompt config under the canonical 
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .post("/api/admin/agents")
       .send({
         key: "idea-evaluation-agent",
@@ -6166,7 +6171,7 @@ test("PATCH /api/admin/agents/:id updates agent registry and prompt config", asy
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await withAuth(request(app)
+  const response = await withAuth((await createOwnedTestRequest(app))
     .patch("/api/admin/agents/agent-1")
     .send({
       name: "Ideation Agent",
@@ -6324,7 +6329,7 @@ test("PATCH /api/admin/agents/:id returns the exact matching prompt config after
 
   const app = createApp({ prisma, agentGatewayClient });
   const response = await withAuth(
-    request(app)
+    (await createOwnedTestRequest(app))
       .patch("/api/admin/agents/agent-1")
       .send({
         name: "Ideation Agent",
@@ -6354,7 +6359,7 @@ test("PATCH /api/admin/agents/:id returns the exact matching prompt config after
 
 test("business idea routes reject requests without a valid bearer token", async () => {
   const app = createApp({ prisma: {} });
-  const response = await request(app).get("/api/business-ideas");
+  const response = await (await createOwnedTestRequest(app)).get("/api/business-ideas");
 
   assert.equal(response.statusCode, 401);
   assert.equal(response.body.error, "Authentication is required");
@@ -6373,7 +6378,7 @@ test("admin routes reject authenticated non-admin users", async () => {
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).get("/api/admin/agents"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/admin/agents"), {
     email: "member@example.com",
   });
 
@@ -6402,7 +6407,7 @@ test("protected routes accept a valid HS256-signed Life2 JWT when LIFE2_JWT_SECR
     };
 
     const app = createApp({ prisma });
-    const response = await request(app)
+    const response = await (await createOwnedTestRequest(app))
       .get("/api/business-ideas")
       .set(
         "Authorization",
@@ -6431,7 +6436,7 @@ test("protected routes reject a JWT with an invalid HS256 signature when LIFE2_J
     };
 
     const app = createApp({ prisma });
-    const response = await request(app)
+    const response = await (await createOwnedTestRequest(app))
       .get("/api/business-ideas")
       .set(
         "Authorization",
@@ -6489,7 +6494,7 @@ test("the first admin-capable user in a tenant is bootstrapped as an admin", asy
   };
 
   const app = createApp({ prisma, agentGatewayClient });
-  const response = await request(app)
+  const response = await (await createOwnedTestRequest(app))
     .get("/api/admin/agents")
     .set(
       "Authorization",
@@ -6566,7 +6571,7 @@ test("GET /api/admin/conceptual-tools returns persisted tools with optional stat
 
   const app = createApp({ prisma });
 
-  const response = await withAuth(request(app).get("/api/admin/conceptual-tools?status=inactive"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/admin/conceptual-tools?status=inactive"), {
     email: "ralfepoisson@gmail.com",
   });
 
@@ -6620,7 +6625,7 @@ test("GET /api/admin/conceptual-tools falls back to raw SQL when the Prisma clie
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).get("/api/admin/conceptual-tools"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/admin/conceptual-tools"), {
     email: "ralfepoisson@gmail.com",
   });
 
@@ -6671,7 +6676,7 @@ test("GET /api/admin/conceptual-tools/:id returns one conceptual tool", async ()
   };
 
   const app = createApp({ prisma });
-  const response = await withAuth(request(app).get("/api/admin/conceptual-tools/tool-1"), {
+  const response = await withAuth((await createOwnedTestRequest(app)).get("/api/admin/conceptual-tools/tool-1"), {
     email: "ralfepoisson@gmail.com",
   });
 
@@ -6718,7 +6723,7 @@ test("POST /api/admin/conceptual-tools creates a conceptual tool and normalizes 
 
   const app = createApp({ prisma });
   const response = await withAuth(
-    request(app).post("/api/admin/conceptual-tools").send({
+    (await createOwnedTestRequest(app)).post("/api/admin/conceptual-tools").send({
       name: "Inversion",
       category: "transformative",
       purpose: "Challenge the default model by reversing core assumptions.",
@@ -6809,7 +6814,7 @@ test("PUT /api/admin/conceptual-tools/:id updates a conceptual tool including ac
 
   const app = createApp({ prisma });
   const response = await withAuth(
-    request(app).put("/api/admin/conceptual-tools/tool-1").send({
+    (await createOwnedTestRequest(app)).put("/api/admin/conceptual-tools/tool-1").send({
       whenToUse: ["high market saturation", "weak differentiation"],
       whenNotToUse: "problem statement unclear\nidea already validated by evidence",
       instructions: "Identify the dominant operating assumption\nReverse it",
