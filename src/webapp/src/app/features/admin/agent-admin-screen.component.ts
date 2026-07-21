@@ -523,40 +523,40 @@ const RETRY_OPTIONS: Array<{ value: RetryPolicy; label: string; description: str
               <label class="field-block field-wide">
                 <span>Role / Persona</span>
                 <textarea
-                  [(ngModel)]="agent.promptRoleText"
+                  [value]="agent.promptRoleText"
+                  (input)="agent.promptRoleText = $any($event.target).value"
                   class="form-control"
                   rows="3"
-                  [name]="'prompt-role-' + agent.id"
                 ></textarea>
               </label>
 
               <label class="field-block field-wide">
                 <span>Task Instructions</span>
                 <textarea
-                  [(ngModel)]="agent.promptInstructionsText"
+                  [value]="agent.promptInstructionsText"
+                  (input)="agent.promptInstructionsText = $any($event.target).value"
                   class="form-control"
                   rows="4"
-                  [name]="'prompt-instructions-' + agent.id"
                 ></textarea>
               </label>
 
               <label class="field-block">
                 <span>Constraints</span>
                 <textarea
-                  [(ngModel)]="agent.promptConstraintsText"
+                  [value]="agent.promptConstraintsText"
+                  (input)="agent.promptConstraintsText = $any($event.target).value"
                   class="form-control"
                   rows="4"
-                  [name]="'prompt-constraints-' + agent.id"
                 ></textarea>
               </label>
 
               <label class="field-block">
                 <span>Output Format</span>
                 <textarea
-                  [(ngModel)]="agent.promptOutputFormatText"
+                  [value]="agent.promptOutputFormatText"
+                  (input)="agent.promptOutputFormatText = $any($event.target).value"
                   class="form-control"
                   rows="4"
-                  [name]="'prompt-output-' + agent.id"
                 ></textarea>
               </label>
 

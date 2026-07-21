@@ -1,23 +1,14 @@
+import 'zone.js';
 import { describe, expect, it } from 'vitest';
-import appConfigSource from './app.config.ts?raw';
-import mainSource from '../main.ts?raw';
-import packageJsonSource from '../../package.json?raw';
+import { NgZone } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+
+import { appConfig } from './app.config';
 
 describe('Angular bootstrap zone wiring', () => {
-  it('imports zone.js before bootstrapping the application', () => {
-    expect(mainSource).toContain(`import 'zone.js';`);
-  });
+  it('provides a working NgZone through the production application config', () => {
+    TestBed.configureTestingModule({ providers: appConfig.providers });
 
-  it('opts Angular into zone-based change detection at bootstrap', () => {
-    expect(appConfigSource).toContain('provideZoneChangeDetection');
-    expect(appConfigSource).toContain('provideZoneChangeDetection()');
-  });
-
-  it('declares zone.js as an application dependency', () => {
-    const packageJson = JSON.parse(packageJsonSource) as {
-      dependencies?: Record<string, string>;
-    };
-
-    expect(packageJson.dependencies?.['zone.js']).toBeTruthy();
+    expect(TestBed.inject(NgZone)).toBeInstanceOf(NgZone);
   });
 });

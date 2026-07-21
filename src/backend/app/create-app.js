@@ -11,6 +11,7 @@ const { createKnowledgeBaseProcessingRuntime } = require("./services/knowledge-b
 const { createFileStorageService } = require("./services/knowledge-base-storage.service");
 const { ensureIdeaFoundryScaffolding } = require("./services/idea-foundry-bootstrap.service");
 const { createProspectingRuntime } = require("./services/prospecting-runtime.service");
+const { createReadinessService } = require("./services/readiness.service");
 const { ensureSupportScaffolding } = require("./services/support-bootstrap.service");
 
 function getAllowedOrigins() {
@@ -77,6 +78,10 @@ function createApp({
       agentGatewayClient: gatewayClient,
       pipelineRuntime,
     });
+  const readinessService = createReadinessService({
+    prisma,
+    agentGatewayClient: gatewayClient,
+  });
 
   ensureSupportScaffolding(prisma).catch((error) => {
     process.stderr.write(`Support scaffolding bootstrap failed: ${error.message}\n`);
@@ -114,6 +119,7 @@ function createApp({
       storageService,
       ideaFoundryPipelineExecutor,
       ideaFoundryPipelineRuntime: pipelineRuntime,
+      readinessService,
     }),
   );
 
@@ -130,6 +136,7 @@ function createApp({
   app.locals.storageService = storageService;
   app.locals.ideaFoundryPipelineRuntime = pipelineRuntime;
   app.locals.ideaFoundryPipelineScheduleRuntime = pipelineScheduleRuntime;
+  app.locals.readinessService = readinessService;
 
   return app;
 }

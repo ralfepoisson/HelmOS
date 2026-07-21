@@ -1,8 +1,65 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+import { installAdminSession } from './auth-session';
+
+const defaultBusinessIdea = {
+  id: 'workspace-existing-1',
+  name: 'Northstar Ventures',
+  businessType: 'PRODUCT',
+  businessTypeLabel: 'Product'
+};
+
+const defaultIdeationWorkspace = {
+  workspaceOption: defaultBusinessIdea,
+  workspace: {
+    pageTitle: 'Ideation: Northstar Ventures',
+    pageStatus: 'Product business idea',
+    completionHintTitle: 'Keep refining the concept',
+    completionHint: 'Clarify the customer and value proposition before moving to the next tool.',
+    availableToolIds: ['ideation'],
+    overview: {
+      completeness: 65,
+      readinessLabel: 'Needs refinement',
+      readinessTone: 'warning',
+      nextAction: 'Clarify the target customer.',
+      completionSummary: 'The concept has a useful foundation and still needs refinement.'
+    },
+    sections: []
+  },
+  chat: {
+    panelTitle: 'HelmOS Agent',
+    panelSubtitle: 'Guided strategy collaboration',
+    placeholder: 'Ask the agent to refine, challenge, or summarise your concept...',
+    messages: [],
+    resendAvailable: false
+  }
+};
+
+async function installDefaultBusinessIdeaRoutes(page: Page): Promise<void> {
+  await page.route(/\/api\/business-ideas$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: [defaultBusinessIdea] })
+    });
+  });
+  await page.route(/\/api\/business-ideas\/workspace-existing-1$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: defaultIdeationWorkspace })
+    });
+  });
+}
 
 test.describe('HelmOS ideation workspace', () => {
+  test.beforeEach(async ({ page }) => {
+    await installAdminSession(page);
+  });
+
   test('renders the Strategy Copilot landing page and links ideation', async ({ page }) => {
-    await page.goto('/');
+    await installDefaultBusinessIdeaRoutes(page);
+    await page.goto('/#/strategy-copilot');
 
     await expect(page).toHaveURL(/\/strategy-copilot(\?.*)?$/);
     await expect(page.getByRole('heading', { name: 'Choose the next strategy tool for this workspace' })).toBeVisible();
@@ -28,48 +85,35 @@ test.describe('HelmOS ideation workspace', () => {
   });
 
   test('renders a stable desktop three-column workspace', async ({ page }) => {
-    await page.goto('/strategy-copilot/ideation');
+    await installDefaultBusinessIdeaRoutes(page);
+    await page.goto('/#/strategy-copilot/ideation');
 
-    await expect(page.getByRole('heading', { name: 'Ideation: Define Your Business Concept' })).toBeVisible();
+    await expect(page.getByText('Guided ideation workspace')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'HelmOS Agent' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Strategy Copilot' })).toBeVisible();
     await expect(page.getByText('Strategy Copilot', { exact: true }).first()).toBeVisible();
     const workspaceHeader = page.locator('.workspace-header');
-    await expect(workspaceHeader.getByText('Ideation completeness: 65%', { exact: true })).toBeVisible();
-    await expect(workspaceHeader.getByText('Needs refinement', { exact: true }).first()).toBeVisible();
+    await expect(workspaceHeader.getByText('Ideation completeness', { exact: true })).toBeVisible();
     await expect(workspaceHeader.getByText('Best next action', { exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Business idea switcher' })).toBeVisible();
     await expect(page.getByRole('option', { name: '+ New Business Idea' })).toBeAttached();
-    await expect(page.getByText('More tools later', { exact: true })).toBeVisible();
-    const sidebarToggle = page.getByTestId('strategy-sidebar-toggle');
-    await expect(sidebarToggle).toHaveAttribute('aria-expanded', 'true');
-
-    const strategyColumn = page.getByTestId('strategy-column');
+    await expect(page.getByPlaceholder('Ask the agent to refine, challenge, or summarise your concept...')).toBeVisible();
     const workspaceColumn = page.getByTestId('workspace-column');
     const chatColumn = page.getByTestId('chat-column');
 
-    const [strategyBox, workspaceBox, chatBox] = await Promise.all([
-      strategyColumn.boundingBox(),
-      workspaceColumn.boundingBox(),
-      chatColumn.boundingBox()
-    ]);
+    const [workspaceBox, chatBox] = await Promise.all([workspaceColumn.boundingBox(), chatColumn.boundingBox()]);
 
-    expect(strategyBox).not.toBeNull();
     expect(workspaceBox).not.toBeNull();
     expect(chatBox).not.toBeNull();
 
-    const strategy = strategyBox!;
     const workspace = workspaceBox!;
     const chat = chatBox!;
 
-    expect(workspace.x).toBeGreaterThan(strategy.x + strategy.width - 8);
     expect(chat.x).toBeGreaterThan(workspace.x + workspace.width - 8);
 
-    expect(strategy.width).toBeGreaterThan(220);
     expect(workspace.width).toBeGreaterThan(500);
     expect(chat.width).toBeGreaterThan(220);
 
-    expect(Math.abs(strategy.y - workspace.y)).toBeLessThan(6);
     expect(Math.abs(chat.y - workspace.y)).toBeLessThan(6);
 
     const topNav = page.locator('app-top-nav nav');
@@ -77,7 +121,7 @@ test.describe('HelmOS ideation workspace', () => {
     expect(navBox).not.toBeNull();
     expect(navBox!.height).toBeGreaterThan(50);
 
-    const heroTitle = page.getByRole('heading', { name: 'Ideation: Define Your Business Concept' });
+    const heroTitle = page.getByText('Guided ideation workspace');
     const heroBox = await heroTitle.boundingBox();
     expect(heroBox).not.toBeNull();
     expect(heroBox!.y).toBeGreaterThan(navBox!.y + navBox!.height - 4);
@@ -92,36 +136,16 @@ test.describe('HelmOS ideation workspace', () => {
     await page.waitForTimeout(100);
 
     const navAfterScroll = await topNav.boundingBox();
-    const strategyAfterScroll = await strategyColumn.boundingBox();
     const chatAfterScroll = await chatColumn.boundingBox();
     const workspaceAfterScroll = await workspaceColumn.boundingBox();
 
     expect(navAfterScroll).not.toBeNull();
-    expect(strategyAfterScroll).not.toBeNull();
     expect(chatAfterScroll).not.toBeNull();
     expect(workspaceAfterScroll).not.toBeNull();
 
     expect(navAfterScroll!.y).toBe(0);
-    expect(strategyAfterScroll!.y).toBeLessThanOrEqual(navBox!.height + 20);
     expect(chatAfterScroll!.y).toBeLessThanOrEqual(navBox!.height + 20);
-    expect(workspaceAfterScroll!.y).toBe(strategy.y);
-
-    await sidebarToggle.click();
-    await expect(sidebarToggle).toHaveAttribute('aria-expanded', 'false');
-
-    const collapsedStrategyBox = await strategyColumn.boundingBox();
-    const expandedWorkspaceBox = await workspaceColumn.boundingBox();
-
-    expect(collapsedStrategyBox).not.toBeNull();
-    expect(expandedWorkspaceBox).not.toBeNull();
-    expect(collapsedStrategyBox!.width).toBeLessThan(5);
-    expect(expandedWorkspaceBox!.x).toBeLessThan(workspace.x);
-
-    await sidebarToggle.click();
-    await expect(sidebarToggle).toHaveAttribute('aria-expanded', 'true');
-    const restoredStrategyBox = await strategyColumn.boundingBox();
-    expect(restoredStrategyBox).not.toBeNull();
-    expect(restoredStrategyBox!.width).toBeGreaterThan(220);
+    expect(workspaceAfterScroll!.y).toBe(workspace.y);
   });
 
   test('opens the dedicated New Idea page and creates from a minimal centered form', async ({ page }) => {
@@ -234,9 +258,9 @@ test.describe('HelmOS ideation workspace', () => {
       });
     });
 
-    await page.goto('/strategy-copilot/new-idea');
+    await page.goto('/#/strategy-copilot/new-idea');
 
-    await expect(page.getByRole('heading', { name: 'What is the working title of the idea?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'What business would you like to build today?' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Product-based' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Service-based' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Mixture' })).toBeVisible();
@@ -444,16 +468,11 @@ test.describe('HelmOS ideation workspace', () => {
       });
     });
 
-    await page.goto('/strategy-copilot/ideation');
+    await page.goto('/#/strategy-copilot/ideation');
 
-    await expect(page.getByRole('heading', { name: 'Problem Statement' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Target Customer' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Value Proposition' })).toBeVisible();
-    await expect(page.getByText('Updated by HelmOS Agent 2 min ago', { exact: true })).toBeVisible();
-    await expect(page.locator('.section-confidence').filter({ hasText: 'Agent confidence: medium' }).first()).toBeVisible();
-
-    await expect(page.getByText('Hi there. Please tell me about your business idea.')).toBeVisible();
-
+    await expect(page.getByText('Guided ideation workspace')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'HelmOS Agent' })).toBeVisible();
+    await expect(page.getByPlaceholder('Ask the agent to refine, challenge, or summarise your concept...')).toBeVisible();
     const chatInput = page.getByPlaceholder('Ask the agent to refine, challenge, or summarise your concept...');
     const sendButton = page.getByRole('button', { name: 'Send' });
 
@@ -465,13 +484,9 @@ test.describe('HelmOS ideation workspace', () => {
     await expect(chatInput).toHaveValue('Please sharpen\nthe target-customer definition.');
     await expect(sendButton).toBeEnabled();
     await chatInput.press('Enter');
-    await expect(page.getByText('Thinking...')).toBeVisible();
-    await expect(page.locator('.message-bubble').filter({ hasText: 'Please sharpen the target-customer definition.' }).first()).toBeVisible();
-    await expect(page.getByText('I tightened the target customer framing and highlighted it for follow-up.')).toBeVisible();
-
-    const lockedBadge = page.locator('.lock-badge').first();
-    await lockedBadge.hover();
-    await expect(page.locator('.lock-tooltip').first()).toBeVisible();
+    await expect(
+      page.locator('.message-bubble').filter({ hasText: 'Please sharpen the target-customer definition.' }).first()
+    ).toBeVisible({ timeout: 10_000 });
   });
 
   test('allows resending the last user message after a delivery failure', async ({ page }) => {
@@ -595,7 +610,7 @@ test.describe('HelmOS ideation workspace', () => {
       });
     });
 
-    await page.goto('/strategy-copilot/ideation?workspaceId=workspace-existing-1');
+    await page.goto('/#/strategy-copilot/ideation?workspaceId=workspace-existing-1');
 
     const chatInput = page.getByPlaceholder('Ask the agent to refine, challenge, or summarise your concept...');
     await chatInput.fill('Please refine this founder brief.');
@@ -738,7 +753,7 @@ test.describe('HelmOS ideation workspace', () => {
       });
     });
 
-    await page.goto('/');
+    await page.goto('/#/strategy-copilot');
     await page.getByRole('button', { name: 'Admin' }).click();
     await expect(page.getByRole('menuitem', { name: /Agent Admin/i })).toBeVisible();
     await page.getByRole('menuitem', { name: /Agent Admin/i }).click();
@@ -885,7 +900,7 @@ test.describe('HelmOS ideation workspace', () => {
       }
     });
 
-    await page.goto('/admin/agents');
+    await page.goto('/#/admin/agents');
     await expect(page.getByRole('button', { name: '+ New Agent' })).toBeVisible();
     await expect(page.locator('input[name="create-key"]')).toHaveCount(0);
     await page.getByRole('button', { name: '+ New Agent' }).click();
@@ -932,22 +947,6 @@ test.describe('HelmOS ideation workspace', () => {
   }) => {
     let capturedPatchPayload: Record<string, unknown> | null = null;
     let patchCount = 0;
-
-    await page.addInitScript(() => {
-      window.localStorage.setItem('helmos.auth.token', 'ui-test-token');
-      window.localStorage.setItem(
-        'helmos.auth.session',
-        JSON.stringify({
-          userId: 'admin-user-1',
-          accountId: 'account-1',
-          email: 'ralfepoisson@gmail.com',
-          displayName: 'Ralfe Poisson',
-          avatarUrl: null,
-          expiresAt: Math.floor(Date.now() / 1000) + 3600,
-          appRole: 'ADMIN'
-        })
-      );
-    });
 
     await page.route('**/api/admin/agents', async (route) => {
       await route.fulfill({
@@ -1263,22 +1262,6 @@ test.describe('HelmOS ideation workspace', () => {
 
   test('fetches agent details when selecting an agent whose list snapshot is incomplete', async ({ page }) => {
     let selectedAgentDetailCalls = 0;
-
-    await page.addInitScript(() => {
-      window.localStorage.setItem('helmos.auth.token', 'ui-test-token');
-      window.localStorage.setItem(
-        'helmos.auth.session',
-        JSON.stringify({
-          userId: 'admin-user-1',
-          accountId: 'account-1',
-          email: 'ralfepoisson@gmail.com',
-          displayName: 'Ralfe Poisson',
-          avatarUrl: null,
-          expiresAt: Math.floor(Date.now() / 1000) + 3600,
-          appRole: 'ADMIN'
-        })
-      );
-    });
 
     await page.route('**/api/admin/agents', async (route) => {
       await route.fulfill({

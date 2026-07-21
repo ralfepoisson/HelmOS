@@ -1,0 +1,23 @@
+[Unit]
+Description=HelmOS Idea Foundry scheduled catch-up pass
+Requires=docker.service
+After=docker.service network-online.target
+ConditionPathExists=/srv/apps/helmos/current/deploy/compose.yaml
+ConditionPathExists=/srv/apps/helmos/current/release-manifest.json
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/apps/helmos/current
+ExecStart=/usr/bin/flock --nonblock /run/lock/helmos-idea-foundry.lock /usr/bin/timeout --signal=TERM --kill-after=30s 45m /srv/apps/helmos/current/deploy/bin/run-idea-foundry
+TimeoutStartSec=46min
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/lock /srv/apps/helmos/data
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=helmos-idea-foundry

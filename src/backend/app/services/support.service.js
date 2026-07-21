@@ -223,10 +223,14 @@ async function defaultKnowledgeBaseSearch() {
   return [];
 }
 
-function createSupportService({ prisma, knowledgeBaseSearch = defaultKnowledgeBaseSearch, logAnalyzer }) {
+function requireSupportDelegates(prisma) {
   if (!prisma?.supportConversation || !prisma?.supportMessage || !prisma?.supportTicket || !prisma?.supportTicketEvent) {
     throw new Error("Support Prisma delegates are not configured. Apply the support migration first.");
   }
+}
+
+function createSupportService({ prisma, knowledgeBaseSearch = defaultKnowledgeBaseSearch, logAnalyzer }) {
+  requireSupportDelegates(prisma);
 
   return {
     async getCurrentConversation({ actorUser, sessionKey }) {
@@ -334,4 +338,5 @@ module.exports = {
   HELP_KB_NAME,
   createSupportService,
   isStrongBugSignal,
+  requireSupportDelegates,
 };

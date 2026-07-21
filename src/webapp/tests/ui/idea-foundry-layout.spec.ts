@@ -1,9 +1,14 @@
 import { expect, test } from '@playwright/test';
 
+import { installAdminSession } from './auth-session';
+
 test.describe('HelmOS Idea Foundry', () => {
+  test.beforeEach(async ({ page }) => {
+    await installAdminSession(page);
+  });
+
   test('renders the Idea Foundry overview with the stage menu and pipeline board', async ({ page }) => {
-    await page.goto('/');
-    await page.getByRole('link', { name: 'Idea Foundry' }).first().click();
+    await page.goto('/#/idea-foundry');
 
     await expect(page).toHaveURL(/#\/idea-foundry$/);
     await expect(page.getByRole('link', { name: 'Idea Foundry' }).first()).toBeVisible();
@@ -26,7 +31,7 @@ test.describe('HelmOS Idea Foundry', () => {
     await expect(board).toBeVisible();
 
     for (const column of ['Sources', 'Proto-Ideas', 'Idea Candidates', 'Curated Opportunities']) {
-      await expect(board.getByRole('heading', { name: column })).toBeVisible();
+      await expect(board.getByRole('heading', { name: column, exact: true })).toBeVisible();
     }
 
     await expect(page.getByText('No proto-ideas yet', { exact: true })).toBeVisible();

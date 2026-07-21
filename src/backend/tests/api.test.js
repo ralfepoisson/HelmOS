@@ -6187,7 +6187,10 @@ test("PATCH /api/admin/agents/:id updates agent registry and prompt config", asy
   assert.deepEqual(response.body.data.allowedTools, ["retrieval", "web_search"]);
   assert.equal(response.body.data.promptConfig.version, "1.1.0");
   assert.equal(response.body.data.promptConfig.promptTemplate, "Refine the founder brief from: {prompt}");
-  assert.equal(promptConfigs.filter((entry) => entry.active).length, 1);
+  assert.equal(
+    promptConfigs.filter((entry) => entry.key === "ideation.default" && entry.active).length,
+    1,
+  );
   assert.equal(promptConfigs.find((entry) => entry.id === "prompt-1").active, false);
 });
 

@@ -262,6 +262,21 @@ See
 for architecture notes, storage behaviour, worker setup, allowed file
 types, and agent access patterns.
 
+## Production deployment
+
+The active repository target is the consolidated personal-projects ARM64 EC2
+host: Apache fronts a hardened three-service Docker Compose stack, PostgreSQL is
+reused through its private external Docker network, and releases are immutable
+ECR digests tied to a clean full Git commit. Static web assets remain on
+S3/CloudFront.
+
+Run `./scripts/ci.sh` for the complete local gate. Production release creation,
+upload, deployment and rollback are documented in
+[deployment_guide.md](/Users/ralfe/Dev/HelmOS/docs/deployment_guide.md). The old
+`scripts/run_cicd.sh` and `cicd/serverless/*` workflows are retained only as
+legacy ECS/CloudFormation evidence and must not be used for consolidated
+deployments.
+
 ------------------------------------------------------------------------
 
 # Initial Architecture (Conceptual)

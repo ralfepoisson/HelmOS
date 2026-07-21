@@ -21,6 +21,7 @@ function createApiRouter({
   storageService,
   ideaFoundryPipelineExecutor,
   ideaFoundryPipelineRuntime,
+  readinessService,
 }) {
   const router = express.Router();
   const authenticate = createAuthMiddleware({ prisma });
@@ -29,6 +30,15 @@ function createApiRouter({
     res.json({
       status: "ok",
     });
+  });
+
+  router.get("/ready", async (_req, res, next) => {
+    try {
+      const result = await readinessService.check();
+      res.status(result.status === "ready" ? 200 : 503).json(result);
+    } catch (error) {
+      next(error);
+    }
   });
 
   router.get("/meta", (_req, res) => {

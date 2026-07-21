@@ -1,7 +1,7 @@
 const express = require("express");
 const { z } = require("zod");
 
-const { createSupportService } = require("../services/support.service");
+const { createSupportService, requireSupportDelegates } = require("../services/support.service");
 const { createPrismaSupportLogAnalysisService } = require("../services/support-log-analysis.service");
 
 const messageSchema = z
@@ -15,23 +15,28 @@ const messageSchema = z
 function createSupportRouter({ prisma, knowledgeBaseRuntime }) {
   const router = express.Router();
   const logAnalyzer = createPrismaSupportLogAnalysisService({ prisma });
-  const supportService = createSupportService({
-    prisma,
-    knowledgeBaseSearch: async ({ query, knowledgeBaseIds, limit, actorUserId }) =>
-      knowledgeBaseRuntime?.searchService?.search
-        ? knowledgeBaseRuntime.searchService.search({
-            query,
-            knowledgeBaseIds,
-            limit,
-            actorUserId,
-          })
-        : [],
-    logAnalyzer,
-  });
+  let supportService = null;
+  const getSupportService = () => {
+    requireSupportDelegates(prisma);
+    supportService ??= createSupportService({
+      prisma,
+      knowledgeBaseSearch: async ({ query, knowledgeBaseIds, limit, actorUserId }) =>
+        knowledgeBaseRuntime?.searchService?.search
+          ? knowledgeBaseRuntime.searchService.search({
+              query,
+              knowledgeBaseIds,
+              limit,
+              actorUserId,
+            })
+          : [],
+      logAnalyzer,
+    });
+    return supportService;
+  };
 
   router.get("/conversations/current", async (req, res) => {
     const sessionKey = `${req.query.sessionKey ?? ""}`.trim() || null;
-    const data = await supportService.getCurrentConversation({
+    const data = await getSupportService().getCurrentConversation({
       actorUser: req.auth.currentUser,
       sessionKey,
     });
@@ -41,7 +46,7 @@ function createSupportRouter({ prisma, knowledgeBaseRuntime }) {
 
   router.post("/conversations/current/messages", async (req, res) => {
     const payload = messageSchema.parse(req.body);
-    const data = await supportService.processConversationTurn({
+    const data = await getSupportService().processConversationTurn({
       actorUser: req.auth.currentUser,
       sessionKey: payload.sessionKey ?? null,
       messageText: payload.messageText,

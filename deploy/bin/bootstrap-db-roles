@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+POSTGRES_CONTAINER=${POSTGRES_CONTAINER:-postgres}
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+SQL_FILE=${SCRIPT_DIR}/../sql/bootstrap-app-roles.sql
+
+[[ $(id -u) -eq 0 ]] || {
+  echo "bootstrap-db-roles must run as root" >&2
+  exit 1
+}
+[[ -t 0 && -t 1 ]] || {
+  echo "bootstrap-db-roles requires an interactive terminal for hidden password prompts" >&2
+  exit 1
+}
+
+for role in helmos_migrator helmos_node helmos_gateway; do
+  if ! docker exec "$POSTGRES_CONTAINER" psql -U postgres -d helmos -X -A -t \
+    -c "SELECT 1 FROM pg_roles WHERE rolname = '$role'" | grep -qx 1; then
+    docker exec -it "$POSTGRES_CONTAINER" createuser -U postgres --login \
+      --no-superuser --no-createdb --no-createrole --no-replication --pwprompt "$role"
+  fi
+done
+
+docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -d helmos -X \
+  --set ON_ERROR_STOP=1 <"$SQL_FILE"
+echo "HelmOS database roles provisioned without exposing passwords in arguments or logs."

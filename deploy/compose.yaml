@@ -1,0 +1,109 @@
+name: helmos
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  init: true
+  security_opt:
+    - no-new-privileges:true
+  read_only: true
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=128m
+
+services:
+  node-api:
+    <<: *service-defaults
+    image: ${NODE_API_IMAGE:?NODE_API_IMAGE must be an immutable digest reference}
+    env_file:
+      - ${HELMOS_SECRET_ROOT:-/srv/apps/helmos/secrets}/node-api.env
+    environment:
+      AGENT_GATEWAY_BASE_URL: http://agent-gateway:8000/api/v1
+      HELMOS_LITELLM_PROXY_URL: http://litellm:4000
+      HELMOS_IDEA_FOUNDRY_SCHEDULER_MODE: external
+      KNOWLEDGE_BASE_LOCAL_STORAGE_ROOT: /app/data/knowledge-base
+      PORT: "3001"
+    ports:
+      - 127.0.0.1:3001:3001
+    networks:
+      - app
+      - personal-projects-postgresql
+    depends_on:
+      agent-gateway:
+        condition: service_healthy
+      litellm:
+        condition: service_healthy
+    volumes:
+      - ${HELMOS_DATA_ROOT:-/srv/apps/helmos/data}/knowledge-base:/app/data/knowledge-base
+    cpus: 2.0
+    mem_limit: 4g
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3001/api/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  agent-gateway:
+    <<: *service-defaults
+    image: ${AGENT_GATEWAY_IMAGE:?AGENT_GATEWAY_IMAGE must be an immutable digest reference}
+    env_file:
+      - ${HELMOS_SECRET_ROOT:-/srv/apps/helmos/secrets}/agent-gateway.env
+    environment:
+      HELMOS_LITELLM_PROXY_URL: http://litellm:4000
+      PORT: "8000"
+    ports:
+      - 127.0.0.1:8000:8000
+    networks:
+      - app
+      - personal-projects-postgresql
+    depends_on:
+      litellm:
+        condition: service_healthy
+    cpus: 2.0
+    mem_limit: 4g
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=4)"
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  litellm:
+    <<: *service-defaults
+    image: ${LITELLM_IMAGE:?LITELLM_IMAGE must be an immutable digest reference}
+    env_file:
+      - ${HELMOS_SECRET_ROOT:-/srv/apps/helmos/secrets}/litellm.env
+    networks:
+      - app
+    cpus: 2.0
+    mem_limit: 4g
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=4)"
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+networks:
+  app:
+    name: helmos-app
+    driver: bridge
+  personal-projects-postgresql:
+    external: true

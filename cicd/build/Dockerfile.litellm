@@ -1,9 +1,12 @@
-FROM ghcr.io/berriai/litellm:main-latest
+FROM ghcr.io/berriai/litellm:v1.77.7-stable@sha256:cc6255644a32511355bc53c5d4d0ca7b3c5df45ad881225ff57e8a88e083c563
 
 WORKDIR /app
+ENV HOME=/tmp
 
-COPY src/backend/infra/litellm/config.yaml /app/config.yaml
+COPY --chown=10001:10001 src/backend/infra/litellm/config.yaml /app/config.yaml
 
 EXPOSE 4000
+
+USER 10001
 
 CMD ["--config", "/app/config.yaml", "--port", "4000", "--host", "0.0.0.0"]

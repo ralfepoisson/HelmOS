@@ -1,196 +1,234 @@
-# HelmOS Deployment Guide
+# HelmOS consolidated EC2 deployment guide
 
-This guide prepares HelmOS for production deployment in AWS for the `helm-os.ai` domain.
+HelmOS targets the shared personal-projects EC2 host as three digest-pinned
+containers managed by Docker Compose. Static marketing and Angular assets remain
+on the existing private S3 bucket behind CloudFront. This guide describes the
+repository-owned release path; every live AWS, DNS, Apache, database-role, or
+host change remains separately approval-gated.
 
-## Deployment approach
+## Verified migration baseline
 
-HelmOS is deployed as a mixed static-site and serverless-container platform:
+Read-only discovery on 2026-07-20 established:
 
-- The Angular frontend is built as static assets and served from Amazon S3 through CloudFront.
-- The Node control-plane API runs on Amazon ECS Fargate behind an Application Load Balancer.
-- The FastAPI agent gateway runs on Amazon ECS Fargate behind the same ALB and is routed by path.
-- LiteLLM runs as a private ECS Fargate service so the agent gateway can keep using its current OpenAI-compatible contract.
-- PostgreSQL runs on Amazon RDS for Prisma and application state.
-- Redis runs on Amazon ElastiCache for agent runtime coordination.
-- Amazon S3 stores generated application artifacts.
-- Route 53 and ACM manage `helm-os.ai`, `www.helm-os.ai`, and `api.helm-os.ai`.
+- AWS account `154596858576`, region `eu-west-1`.
+- EC2 `i-05e1df0a77863016d` is a private ARM64 `t4g.2xlarge` running Ubuntu
+  26.04 LTS with Docker and Compose.
+- `/srv` is a retained encrypted data volume. `/srv/apps/helmos` does not yet
+  exist.
+- PostgreSQL 18.4 and pgvector 0.8.2 are healthy on the internal Docker network
+  `personal-projects-postgresql` as service `postgres`.
+- The restored `helmos` database has 58 current application/runtime tables in
+  schema `helmos` and 11 historical gateway tables in `public`. The current 16
+  SQLAlchemy model tables all exist in `helmos`; the application must not create
+  replacements in `public`.
+- Apache listens on port 8080, but its proxy modules and HelmOS virtual host are
+  not installed. A request with the HelmOS Host header currently falls through
+  to a legacy site, so a plain HTTP 200 is not a valid smoke test.
+- All three ECS services are active but stopped at desired/running/pending
+  `0/0/0`; the Idea Foundry EventBridge rule is disabled; the former RDS
+  database is deleted.
+- The consolidated ALB already has the HelmOS certificate and WAF, but has no
+  HelmOS target group or listener rule. DNS still points `api.helm-os.ai` at the
+  old HelmOS ALB.
 
-This keeps the browser on same-origin routes for `/api` and `/api/v1` through CloudFront, while still providing a direct `api.helm-os.ai` endpoint for operational checks and debugging.
+## Runtime topology
 
-## AWS topology
+`deploy/compose.yaml` defines:
 
-- `https://helm-os.ai` and `https://www.helm-os.ai` point to CloudFront.
-- CloudFront serves static assets from the private site bucket.
-- CloudFront forwards `/api/*` to the ALB and the Node API target group.
-- CloudFront forwards `/api/v1/*` to the ALB and the FastAPI agent-gateway target group.
-- `https://api.helm-os.ai` points directly to the ALB.
-- ECS service discovery provides:
-  - `agent-gateway.helmos.local`
-  - `litellm.helmos.local`
+- `node-api`, published only on `127.0.0.1:3001`, connected to the private app
+  network and external PostgreSQL network;
+- `agent-gateway`, published only on `127.0.0.1:8000`, connected to the same two
+  networks;
+- `litellm`, reachable only as `litellm:4000` on the private app network.
 
-## Technology choices
+Each service uses `restart: unless-stopped`, an init process, explicit CPU,
+memory and PID limits, bounded JSON logs, `no-new-privileges`, and an image
+reference pinned by ECR digest. Compose health checks call dependency-aware
+readiness endpoints, not process-only liveness endpoints.
 
-- Infrastructure as code: AWS CloudFormation
-- Container registry: Amazon ECR
-- Runtime: Amazon ECS Fargate
-- TLS: AWS Certificate Manager
-- DNS: Amazon Route 53
-- CDN and edge caching: Amazon CloudFront
-- Datastores: Amazon RDS PostgreSQL and Amazon ElastiCache Redis
-- Artifact storage: Amazon S3
-- Deployment transport: AWS CLI and Docker
+Redis is intentionally omitted. The repository declares Redis configuration and
+a dependency but contains no Redis client use; the current ElastiCache instance
+also has no authentication, encryption, snapshots, or retention. Before later
+ElastiCache removal, verify key count and command traffic read-only. If evidence
+shows real use, add a protected authenticated Redis service, migrate from an
+explicit source backup, and prove restart/restore parity before cutover.
 
-## Files added for deployment
+Node knowledge-base files use
+`/srv/apps/helmos/data/knowledge-base`. This path must be added to the existing
+off-host `/srv` backup set. Python `HELMOS_S3_*` settings are unused; Node's S3
+adapter is real but its SDK dependency is absent, so production must not select
+S3 mode until that path is separately implemented and tested.
 
-- Build scripts: [/Users/ralfe/Dev/HelmOS/cicd/build](/Users/ralfe/Dev/HelmOS/cicd/build)
-- AWS templates and deploy automation: [/Users/ralfe/Dev/HelmOS/cicd/serverless](/Users/ralfe/Dev/HelmOS/cicd/serverless)
+## Database boundaries
 
-## Prerequisites
+The database must be accessed only through the external internal network; do not
+publish PostgreSQL on the host. The PostgreSQL Compose definition currently
+declares a loopback port even though the live container has no effective host
+mapping. Remove that declaration during an approved database maintenance window
+before recreating the database container.
 
-Before deploying, make sure you have:
+Use distinct login roles:
 
-- An AWS account with permissions for CloudFormation, ECS, ECR, ACM, Route 53, CloudFront, RDS, ElastiCache, S3, IAM, and Secrets Manager
-- A public Route 53 hosted zone for `helm-os.ai`
-- Docker installed locally or in CI
-- Docker Buildx installed locally or in CI
-- AWS CLI v2 configured
-- Node.js and npm available for the frontend build
+- a Node runtime role with DML and sequence access to the Prisma-owned tables in
+  `helmos`;
+- a gateway runtime role with DML access only to the current gateway and agent
+  test tables in `helmos`;
+- a gateway registry role with read access to
+  `helmos.agent_definitions` and `helmos.prompt_configs`;
+- a migration role used only by the one-shot release migration command.
 
-You should also create these Secrets Manager secrets and export their ARNs before deployment:
+All three application URLs explicitly select `helmos`: Prisma uses
+`?schema=helmos`; SQLAlchemy URLs use an equivalent explicit search path.
+Production startup fails closed if a schema is missing or differs. It validates
+connectivity and required tables but never runs `CREATE EXTENSION` or
+`Base.metadata.create_all()`. pgvector is already installed in `helmos`.
 
-The bootstrap stack now creates these Secrets Manager secrets for you:
+Prisma remains authoritative for the shared application model. Alembic owns
+future gateway-only migration history. The first Alembic revision is a baseline
+for already-restored tables and must be stamped only after inventory validation;
+it is not permission to recreate tables.
 
-- `helmos/prod/life2-jwt-secret`
-- `helmos/prod/life2-jwt-public-key`
-- `helmos/prod/openai-api-key`
-- `helmos/prod/anthropic-api-key`
-- `helmos/prod/litellm-master-key`
-- `helmos/prod/langsmith-api-key`
+## Ingress
 
-Populate them manually in the AWS Console after bootstrap and before the services deployment. Each secret is stored as JSON with a `value` field.
+`deploy/apache/helmos.conf` proxies `api.helm-os.ai` in this order:
 
-## Build artifacts
+1. `/api/v1/*` to `127.0.0.1:8000` (FastAPI);
+2. broader `/api/*` to `127.0.0.1:3001` (Node).
 
-The build stage creates:
+The vhost preserves the forwarded scheme, host, and client address, supports
+streaming and WebSocket upgrade, and applies reviewed upload and proxy timeouts.
+Enable only the Apache modules listed by the deployment preflight. The ALB
+health check must use a HelmOS-specific readiness response. Public validation
+must verify the expected HelmOS service marker and must fail if the default
+legacy website answers.
 
-- `dist/deployment/webapp.tar.gz`
-- `dist/deployment/node-api-<tag>.tar`
-- `dist/deployment/agent-gateway-<tag>.tar`
-- `dist/deployment/litellm-<tag>.tar`
-- `dist/deployment/build.env`
+## Secrets
 
-`build.env` is sourced by the deployment script so image tags and artifact locations stay aligned.
+No release file contains secret values. The host loads exact Secrets Manager
+entries through its instance role or reads root-owned mode-0600 files under the
+application secret directory. Do not source AWS credential files or place
+secrets in Compose YAML, image layers, command lines, manifests, build metadata,
+or logs.
 
-The image build scripts prefer `docker buildx build --load`. If Buildx is missing they fall back to legacy `docker build`, but Docker now warns that the legacy builder is deprecated, so installing Buildx is strongly recommended.
+The non-secret environment contract is documented in
+`deploy/compose.env.example`; the deploy script normally exports those values
+from the verified release manifest. Required secret references cover Life2 JWT
+verification, provider credentials, the LiteLLM master key, Jina embeddings,
+LangSmith when enabled, and the shared internal tool key. The consolidation IAM
+template grants only ECR pull actions and reads of explicitly supplied secret
+ARNs.
 
-## Build commands
+## Local CI and immutable build
 
-Build everything:
-
-```bash
-./cicd/build/build_all.sh
-```
-
-Build individual artifacts:
-
-```bash
-./cicd/build/build_marketing_site.sh
-./cicd/build/build_webapp.sh
-./cicd/build/build_node_api_image.sh
-./cicd/build/build_agent_gateway_image.sh
-./cicd/build/build_litellm_image.sh
-```
-
-If you want a specific immutable image tag in CI, export it first:
-
-```bash
-export IMAGE_TAG="$(git rev-parse --short HEAD)"
-./cicd/build/build_all.sh
-```
-
-## Deployment workflow
-
-The deploy script runs in this order:
-
-1. Deploy the edge certificate stack in `us-east-1` for CloudFront.
-2. Deploy the regional foundation stack in `AWS_REGION`.
-3. Push the built container images to the ECR repositories created by the foundation stack.
-4. Upload the marketing site to `/` and the Angular application bundle to `/app` in the site bucket.
-5. Deploy the ECS services stack with the Node API desired count temporarily set to `0`, plus the image URIs and secret ARNs.
-6. Create the dedicated PostgreSQL schema `helmos` if it does not yet exist, then run `prisma migrate deploy` as a one-off ECS task.
-7. Scale the Node API service to its steady-state desired count.
-8. Invalidate CloudFront.
-
-## Required deployment environment variables
-
-At minimum:
+Run:
 
 ```bash
-export AWS_REGION=eu-west-1
-export HOSTED_ZONE_ID=Z1234567890ABC
+./scripts/ci.sh
 ```
 
-Usually you will also set:
+The script verifies the repository, records the full commit and dirty state,
+runs Node, Python, Prisma, Angular, UI, deployment-script and formatting/lint
+checks, and build-tests all three images for `linux/arm64`. Use
+`--skip-docker` only for a focused local diagnostic, never as a production
+release gate. `PYTHONWARNINGS=error` promotes Python warnings to failures.
+Because this checkout lives on externally mounted storage, the frontend gate
+copies only source, tests, public assets, and checked-in configuration to a
+local temporary directory, installs from the lockfile, and runs Angular,
+production-build, and Playwright checks there. Secret environment files and
+existing `node_modules` directories are never copied.
+
+Create and push a production release only from a clean commit:
 
 ```bash
-export ROOT_DOMAIN=helm-os.ai
-export WWW_DOMAIN=www.helm-os.ai
-export API_DOMAIN=api.helm-os.ai
-export LIFE2_JWT_SECRET_ARN=arn:aws:secretsmanager:...
-export LIFE2_JWT_PUBLIC_KEY_SECRET_ARN=arn:aws:secretsmanager:...
-export OPENAI_API_KEY_SECRET_ARN=arn:aws:secretsmanager:...
-export ANTHROPIC_API_KEY_SECRET_ARN=arn:aws:secretsmanager:...
-export LITELLM_MASTER_KEY_SECRET_ARN=arn:aws:secretsmanager:...
-export LANGSMITH_API_KEY_SECRET_ARN=arn:aws:secretsmanager:...
-export HELMOS_LANGSMITH_ENABLED=false
-export FRONTEND_AUTH_SERVICE_SIGN_IN_URL=https://auth.life-sqrd.com/
-export FRONTEND_AUTH_SERVICE_APPLICATION_ID=helmos-web
-export FRONTEND_AUTH_SERVICE_SIGN_OUT_URL=https://auth.life-sqrd.com/logout
-export FRONTEND_APP_BASE_URL=https://helm-os.ai/app/
-export FRONTEND_API_BASE_URL=https://api.helm-os.ai
+AWS_REGION=eu-west-1 ./scripts/build-release.sh
 ```
 
-Optional overrides:
+The build uses the immutable tag `git-<full-sha>`, pushes through Buildx, then
+resolves each ECR SHA-256 digest. It writes
+`dist/releases/<sha>/release-manifest.json` containing only the commit, dirty
+flag, digest references, configuration checksum, latest Prisma migration id and
+UTC timestamp. `SHA256SUMS` covers the manifest and deployment configuration.
+Docker image tar files are never part of the release transport.
 
-- `DEPLOYMENT_STAGE`
-- `FOUNDATION_STACK_NAME`
-- `SERVICES_STACK_NAME`
-- `EDGE_STACK_NAME`
-- `DATABASE_NAME`
-- `DATABASE_USERNAME`
-- `HELMOS_LOG_LEVEL`
-- `HELMOS_DEFAULT_MODEL`
-- `HELMOS_SUPERVISOR_MODEL`
+The three ECR repositories still belong to the drifted old foundation stack.
+`deploy/aws/consolidation.yaml` is the future retained owner and host-access
+policy. Follow `deploy/aws/README.md`; do not delete the old stack until the
+repositories have been retained/imported and a reviewed change set confirms the
+result.
 
-## Bootstrap command
+## Host deployment
 
-Run this first to create certificates, networking, AWS resources, and the Secrets Manager entries:
+After explicit live approval:
 
 ```bash
-export AWS_REGION=eu-west-1
-export HOSTED_ZONE_ID=Z1234567890ABC
-./cicd/serverless/bootstrap.sh
+./scripts/deploy.sh <full-git-sha>
 ```
 
-After that, open the created secrets in the AWS Console and populate their `value` fields.
+The local wrapper uploads only the secret-free manifest, checksums, and deploy
+configuration through `ssh personal-projects` to
+`/srv/apps/helmos/releases/<sha>/`. The host-side deploy script:
 
-## Deploy command
+1. takes an exclusive `flock`;
+2. validates the manifest, digest references, checksums, secret references and
+   expected paths;
+3. records the prior healthy release;
+4. takes a timestamped pre-migration logical PostgreSQL backup;
+5. authenticates to ECR with the instance role and pulls immutable digests;
+6. runs `prisma migrate status`, then `prisma migrate deploy` in a one-shot
+   container;
+7. starts Compose and waits for all dependency-aware health checks;
+8. inspects bounded recent logs and probes both loopback services;
+9. probes the public ALB/WAF route and verifies HelmOS-specific content;
+10. atomically switches `/srv/apps/helmos/current` only after success;
+11. writes a deployment record under `/srv/apps/helmos/deployments/` and retains
+    at least the previous two immutable releases.
 
-```bash
-./cicd/serverless/deploy.sh
-```
-
-## Operational notes
-
-- `deploy.sh` now assumes the foundation stack already exists and will stop early if the OpenAI or LiteLLM master key secrets are still empty.
-- The Node API now accepts production browser origins through `CORS_ALLOWED_ORIGINS`, which the ECS service injects as `https://helm-os.ai,https://www.helm-os.ai,https://api.helm-os.ai`.
-- The FastAPI service already supports configurable CORS through `HELMOS_CORS_ALLOWED_ORIGINS`.
-- Because CloudFront fronts both the SPA and API routes, most browser traffic remains same-origin at `helm-os.ai`.
-- The RDS instance is created with deletion protection enabled; if you need ephemeral environments, disable that in the template for non-production stages.
-- The current Redis template uses a single-node ElastiCache cluster to keep the initial production setup straightforward. Scale or replace it with a more resilient topology as traffic grows.
+If application validation fails, the script restores the previous Compose
+release and reruns health checks. It does not claim to reverse a database
+migration.
 
 ## Rollback
 
-- Re-run the deploy with a previous `IMAGE_TAG` to roll the application containers back.
-- Restore a previous frontend asset version from the site bucket if the web bundle needs to be reverted independently.
-- Use CloudFormation stack rollback or change sets for infrastructure-level recovery.
+```bash
+./scripts/rollback.sh <previous-full-git-sha>
+```
+
+Rollback selects the previous manifest and its immutable digests, redeploys it,
+and repeats all local/public checks. Database rollback is separate: an
+irreversible migration requires a reviewed forward fix or explicit restoration
+from the pre-migration backup, with the resulting data-loss window understood.
+
+## Idea Foundry timer
+
+Production sets `HELMOS_IDEA_FOUNDRY_SCHEDULER_MODE=external`. The long-lived
+Node process does not own the persisted pipeline timer. A systemd timer runs the
+existing one-shot Compose command under `flock`, with a 45-minute bounded timeout,
+journald/CloudWatch visibility, database claims, and explicit success/failure
+exit state. This prevents overlapping EventBridge, in-process, and systemd
+schedulers. The separate hourly prospecting runtime remains in-process unless a
+later change deliberately externalizes it.
+
+## Live cutover gates
+
+Repository completion does not authorize these actions:
+
+- create database roles or directories on EC2;
+- install Apache modules/vhost or systemd units;
+- add EC2 IAM permissions, ALB target groups/rules, or DNS changes;
+- build/push/deploy a release;
+- re-enable any writer or schedule;
+- modify CloudFront API origins;
+- scale/delete ECS, remove ElastiCache, delete the old ALB, or reconcile/delete
+  either old CloudFormation stack.
+
+The approved live sequence is parallel validation with old ECS writers still at
+zero, local-host smoke tests, ALB target validation, DNS/CloudFront cutover,
+observation, then a separately approved decommission phase.
+
+## Legacy ECS warning
+
+`scripts/run_cicd.sh`, `cicd/serverless/bootstrap.sh`, and
+`cicd/serverless/deploy.sh` target the old CloudFormation/ECS/RDS topology. They
+may scale services, launch Fargate migrations, synchronize S3 with deletion, or
+attempt to recreate deleted resources. They are retained only for audit until
+decommissioning and must not be run for consolidated deployments.

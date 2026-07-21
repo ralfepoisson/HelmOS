@@ -1539,16 +1539,16 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
   }
 
   protected get reportSummary(): string | null {
-    const summary = this.selectedRun?.report_json['summary'];
+    const summary = this.selectedRun?.report_json?.['summary'];
     return typeof summary === 'string' && summary.trim() ? summary : null;
   }
 
   protected get reportQualityFailures(): unknown[] {
-    return this.asArray(this.selectedRun?.report_json['quality_failures']);
+    return this.asArray(this.selectedRun?.report_json?.['quality_failures']);
   }
 
   protected get reportMissedOpportunities(): unknown[] {
-    return this.asArray(this.selectedRun?.report_json['missed_opportunities']);
+    return this.asArray(this.selectedRun?.report_json?.['missed_opportunities']);
   }
 
   protected get hasReportFindings(): boolean {
@@ -1574,7 +1574,7 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
 
   async ngOnInit(): Promise<void> {
     await Promise.all([this.loadAgents(), this.loadFixtures()]);
-    this.changeDetector.detectChanges();
+    this.changeDetector.markForCheck();
   }
 
   ngOnDestroy(): void {
@@ -1624,13 +1624,13 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
     this.selectedRunKey = runId;
     this.loadingRunDetail = true;
     this.resetDetailVisibility();
-    this.changeDetector.detectChanges();
+    this.changeDetector.markForCheck();
     try {
       this.selectedRun = await this.agentTestingService.getRun(runId);
       this.syncRunRefreshTimer();
     } finally {
       this.loadingRunDetail = false;
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -1663,7 +1663,7 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
       this.modalError = error instanceof Error ? error.message : 'Unable to create the test run draft.';
     } finally {
       this.creatingRun = false;
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -1684,7 +1684,7 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
     } finally {
       this.runActionInFlight = false;
       this.syncRunRefreshTimer();
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -1706,7 +1706,7 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
     } finally {
       this.stopActionInFlight = false;
       this.syncRunRefreshTimer();
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -1728,7 +1728,7 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
     } finally {
       this.resumeActionInFlight = false;
       this.syncRunRefreshTimer();
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -1752,7 +1752,7 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
       this.resetDetailVisibility();
     } finally {
       this.deleteActionInFlight = false;
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -1831,7 +1831,7 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
       // Keep the newly created draft visible even if detail hydration is delayed.
     } finally {
       this.syncRunRefreshTimer();
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -1938,7 +1938,7 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
   private async loadAgents(): Promise<void> {
     this.loadingAgents = true;
     this.loadError = null;
-    this.changeDetector.detectChanges();
+    this.changeDetector.markForCheck();
     try {
       const snapshot = await this.agentAdminService.listAgents();
       this.agents = snapshot.agents
@@ -1961,7 +1961,7 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
       this.loadError = error instanceof Error ? error.message : 'Unable to load testing agents.';
     } finally {
       this.loadingAgents = false;
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
 
     if (this.selectedAgentKey) {
@@ -1978,13 +1978,13 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
     } catch {
       this.fixtures = [];
     } finally {
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
   }
 
   private async loadRuns(agentKey: string, preferredRunId?: string): Promise<void> {
     this.loadingRuns = true;
-    this.changeDetector.detectChanges();
+    this.changeDetector.markForCheck();
     try {
       this.runs = await this.agentTestingService.listRuns(agentKey);
       const nextRunId = preferredRunId ?? this.selectedRunKey;
@@ -2003,7 +2003,7 @@ export class AgentTestingScreenComponent implements OnInit, OnDestroy {
     } finally {
       this.loadingRuns = false;
       this.syncRunRefreshTimer();
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
   }
 

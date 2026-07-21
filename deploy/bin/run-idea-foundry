@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HELMOS_ROOT=${HELMOS_ROOT:-/srv/apps/helmos}
+CURRENT=${HELMOS_ROOT}/current
+MANIFEST=${CURRENT}/release-manifest.json
+
+export NODE_API_IMAGE
+export AGENT_GATEWAY_IMAGE
+export LITELLM_IMAGE
+NODE_API_IMAGE=$(jq -er '.images.nodeApi' "$MANIFEST")
+AGENT_GATEWAY_IMAGE=$(jq -er '.images.agentGateway' "$MANIFEST")
+LITELLM_IMAGE=$(jq -er '.images.litellm' "$MANIFEST")
+
+exec docker compose --project-name helmos --project-directory "$CURRENT" \
+  --file "$CURRENT/deploy/compose.yaml" run --rm --no-deps node-api \
+  npm run idea-foundry:pipeline:schedule:run

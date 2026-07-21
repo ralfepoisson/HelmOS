@@ -1,6 +1,19 @@
 const DEFAULT_PORT = 3001;
 const DEFAULT_HOST = "0.0.0.0";
 
+function shouldStartIdeaFoundryScheduleRuntime(environment = process.env) {
+  const configuredMode = environment.HELMOS_IDEA_FOUNDRY_SCHEDULER_MODE?.trim().toLowerCase();
+  const mode = configuredMode || (environment.NODE_ENV === "production" ? "external" : "in_process");
+
+  if (!new Set(["external", "in_process"]).has(mode)) {
+    throw new Error(
+      "HELMOS_IDEA_FOUNDRY_SCHEDULER_MODE must be either 'external' or 'in_process'",
+    );
+  }
+
+  return mode === "in_process";
+}
+
 function parsePort(value) {
   const parsed = Number.parseInt(value ?? `${DEFAULT_PORT}`, 10);
 
@@ -20,4 +33,5 @@ const env = {
 
 module.exports = {
   env,
+  shouldStartIdeaFoundryScheduleRuntime,
 };

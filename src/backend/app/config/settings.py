@@ -37,7 +37,9 @@ def _read_env_file(path: str) -> dict[str, str]:
     return values
 
 
-def read_explicit_setting(key: str, *, env_files: tuple[str, ...] = DEFAULT_ENV_FILES) -> str | None:
+def read_explicit_setting(
+    key: str, *, env_files: tuple[str, ...] = DEFAULT_ENV_FILES
+) -> str | None:
     env_value = os.environ.get(key)
     if env_value is not None and env_value.strip():
         return env_value.strip()
@@ -77,6 +79,26 @@ def normalize_database_url(value: str | None) -> str:
     return urlunsplit(parts._replace(query=urlencode(options_items)))
 
 
+def extract_database_schema(value: str | None) -> str | None:
+    """Return an explicitly configured Postgres search-path schema."""
+
+    normalized = (value or "").strip()
+    if not normalized:
+        return None
+    parts = urlsplit(normalized)
+    query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
+    schema_name = query_items.get("schema", "").strip()
+    if schema_name:
+        return schema_name
+    options = query_items.get("options", "")
+    marker = "-csearch_path="
+    for option in options.split():
+        if option.startswith(marker):
+            candidate = option.removeprefix(marker).split(",", 1)[0].strip()
+            return candidate or None
+    return None
+
+
 def resolve_database_url(
     database_url: str | None,
     prisma_database_url: str | None,
@@ -87,8 +109,7 @@ def resolve_database_url(
     normalized_prisma_url = (prisma_database_url or "").strip()
 
     if normalized_prisma_url and (
-        not normalized_database_url
-        or normalized_database_url == DEFAULT_DATABASE_URL
+        not normalized_database_url or normalized_database_url == DEFAULT_DATABASE_URL
     ):
         preferred = normalized_prisma_url
     else:
@@ -140,6 +161,8 @@ class Settings(BaseSettings):
         alias="DATABASE_URL",
         validation_alias="DATABASE_URL",
     )
+    runtime_database_schema: str = Field(default="helmos", alias="HELMOS_RUNTIME_DATABASE_SCHEMA")
+    registry_database_schema: str = Field(default="helmos", alias="HELMOS_REGISTRY_DATABASE_SCHEMA")
     redis_url: str = Field(default="redis://localhost:6379/0", alias="HELMOS_REDIS_URL")
     s3_endpoint_url: str | None = Field(default=None, alias="HELMOS_S3_ENDPOINT_URL")
     s3_bucket: str = Field(default="helmos-artifacts", alias="HELMOS_S3_BUCKET")
@@ -152,19 +175,29 @@ class Settings(BaseSettings):
         alias="HELMOS_LANGSMITH_PROJECT",
     )
     llm_gateway_provider: str = Field(default="litellm_proxy", alias="HELMOS_LLM_GATEWAY_PROVIDER")
-    litellm_proxy_url: str = Field(default="http://localhost:4000", alias="HELMOS_LITELLM_PROXY_URL")
+    litellm_proxy_url: str = Field(
+        default="http://localhost:4000", alias="HELMOS_LITELLM_PROXY_URL"
+    )
     litellm_api_key: str = Field(default="sk-helmos-dev", alias="HELMOS_LITELLM_API_KEY")
     litellm_timeout_seconds: float = Field(default=60.0, alias="HELMOS_LITELLM_TIMEOUT_SECONDS")
     default_model: str = Field(default="helmos-default", alias="HELMOS_DEFAULT_MODEL")
     supervisor_model: str = Field(default="helmos-supervisor", alias="HELMOS_SUPERVISOR_MODEL")
     jina_api_key: str | None = Field(default=None, alias="JINA_API_KEY")
-    jina_base_url: str = Field(default="https://api.jina.ai/v1/embeddings", alias="JINA_EMBEDDINGS_BASE_URL")
-    jina_embedding_model: str = Field(default="jina-embeddings-v4", alias="KNOWLEDGE_BASE_EMBEDDING_MODEL")
-    jina_embedding_dimensions: int = Field(default=2048, alias="KNOWLEDGE_BASE_EMBEDDING_DIMENSIONS")
+    jina_base_url: str = Field(
+        default="https://api.jina.ai/v1/embeddings", alias="JINA_EMBEDDINGS_BASE_URL"
+    )
+    jina_embedding_model: str = Field(
+        default="jina-embeddings-v4", alias="KNOWLEDGE_BASE_EMBEDDING_MODEL"
+    )
+    jina_embedding_dimensions: int = Field(
+        default=2048, alias="KNOWLEDGE_BASE_EMBEDDING_DIMENSIONS"
+    )
     vector_dimensions: int = Field(default=1536, alias="HELMOS_VECTOR_DIMENSIONS")
     enable_approvals: bool = Field(default=True, alias="HELMOS_ENABLE_APPROVALS")
     agent_test_worker_enabled: bool = Field(default=True, alias="HELMOS_AGENT_TEST_WORKER_ENABLED")
-    agent_test_worker_poll_seconds: float = Field(default=2.0, alias="HELMOS_AGENT_TEST_WORKER_POLL_SECONDS")
+    agent_test_worker_poll_seconds: float = Field(
+        default=2.0, alias="HELMOS_AGENT_TEST_WORKER_POLL_SECONDS"
+    )
     cors_allowed_origins_raw: str = Field(
         default="http://127.0.0.1:4210,http://localhost:4210,http://127.0.0.1:4200,http://localhost:4200",
         alias="HELMOS_CORS_ALLOWED_ORIGINS",
@@ -203,6 +236,37 @@ class Settings(BaseSettings):
             env=self.env,
         )
         self.prisma_database_url = explicit_prisma_database_url or self.prisma_database_url
+        if self.env.lower() == "production":
+            required_urls = {
+                "HELMOS_DATABASE_URL": explicit_runtime_database_url,
+                "HELMOS_REGISTRY_DATABASE_URL": explicit_registry_database_url,
+                "DATABASE_URL": explicit_prisma_database_url,
+            }
+            missing = [name for name, value in required_urls.items() if not value]
+            if missing:
+                raise ValueError(
+                    "Production database URLs require explicit schema selection: "
+                    + ", ".join(missing)
+                )
+
+            expected_schemas = {
+                "HELMOS_DATABASE_URL": "helmos",
+                "HELMOS_REGISTRY_DATABASE_URL": "helmos",
+                "DATABASE_URL": "helmos",
+            }
+            if (
+                self.runtime_database_schema != "helmos"
+                or self.registry_database_schema != "helmos"
+            ):
+                raise ValueError("Production runtime and registry database schemas must be helmos")
+            for name, value in required_urls.items():
+                actual_schema = extract_database_schema(value)
+                expected_schema = expected_schemas[name]
+                if actual_schema != expected_schema:
+                    raise ValueError(
+                        f"{name} must select explicit schema '{expected_schema}' in production; "
+                        f"found {actual_schema or 'none'}"
+                    )
         return self
 
     @property

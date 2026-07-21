@@ -2,9 +2,11 @@
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 
 from app.schemas.common import HealthResponse
+from app.services.readiness import check_readiness
 
 
 router = APIRouter()
@@ -19,3 +21,16 @@ async def health_check() -> HealthResponse:
         service="helmos-agent-gateway",
         timestamp=datetime.now(timezone.utc),
     )
+
+
+@router.get("/ready")
+async def readiness_check(request: Request) -> JSONResponse:
+    """Report whether databases and LiteLLM are reachable."""
+
+    checker = getattr(request.app.state, "readiness_checker", check_readiness)
+    result = await checker(
+        database=request.app.state.database,
+        registry_database=request.app.state.registry_database,
+        settings=request.app.state.settings,
+    )
+    return JSONResponse(result, status_code=200 if result["status"] == "ready" else 503)

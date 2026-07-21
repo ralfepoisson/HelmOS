@@ -209,15 +209,6 @@ and associated metadata directly from these persisted relationships plus stored 
 implementation does not require a separate Idea Foundry search index table.
 end note
 
-note right of LogEntry
-Idea Foundry pipeline history is derived from durable
-`log_entries` rows scoped to `idea-foundry`.
-Run start, run completion/failure, and per-stage entries now
-carry a `runId`, stage counts, and item-level change summaries
-so the admin Pipeline History screen can reconstruct one execution
-without introducing a separate history table.
-end note
-
 package "Idea Foundry Control" {
   entity "prospecting_configurations" as prospecting_configurations {
     *id : UUID <<PK>>
@@ -736,9 +727,12 @@ empty or incomplete owner rows here so source-stage execution cannot fail
 just because the persisted strategy shell is missing or stale.
 Prospecting reviews now depend on shared registry visibility
 for agent_definitions and prompt_configs, while the FastAPI
-gateway keeps its own runtime persistence schema in
-gateway-prefixed tables so it cannot collide with the
-Node/Prisma control-plane tables in the shared database.
+gateway keeps its runtime persistence tables under gateway-prefixed
+names in the same explicit helmos schema. Both runtime and registry
+connections must select helmos; production startup validates schema
+inventory and never creates tables. Eleven unprefixed public-schema
+gateway tables are retained as historical data and are not part of
+the current application model.
 end note
 
 note right of knowledge_bases
@@ -1010,6 +1004,12 @@ Stores Node control-plane operational logs, including
 agent gateway request/response traces and, for agent-driven
 flows, the raw LLM text plus any parsed JSON payload captured
 at the time the terminal gateway summary is received.
+Idea Foundry pipeline history is derived from durable
+`log_entries` rows scoped to `idea-foundry`.
+Run start, run completion/failure, and per-stage entries now
+carry a `runId`, stage counts, and item-level change summaries
+so the admin Pipeline History screen can reconstruct one execution
+without introducing a separate history table.
 end note
 
 organisations ||--o{ organisation_members

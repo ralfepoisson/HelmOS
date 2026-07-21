@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HELMOS_ROOT=${HELMOS_ROOT:-/srv/apps/helmos}
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+
+[[ $# -eq 1 ]] || {
+  echo "usage: rollback-release <git-sha-or-release-directory>" >&2
+  exit 1
+}
+
+echo "WARNING: database migrations are not reversed by application rollback." >&2
+HELMOS_ROOT=$HELMOS_ROOT HELMOS_ROLLBACK_MODE=1 \
+  "$SCRIPT_DIR/deploy-release" "$1"

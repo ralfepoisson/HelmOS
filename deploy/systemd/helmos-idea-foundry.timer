@@ -1,0 +1,13 @@
+[Unit]
+Description=Run the HelmOS Idea Foundry scheduler every five minutes
+
+[Timer]
+OnBootSec=2min
+OnCalendar=*-*-* *:0/5:00
+RandomizedDelaySec=20s
+Persistent=true
+AccuracySec=10s
+Unit=helmos-idea-foundry.service
+
+[Install]
+WantedBy=timers.target

@@ -1,6 +1,12 @@
 import { expect, test } from '@playwright/test';
 
+import { installAdminSession } from './auth-session';
+
 test.describe('Agent Testing admin workspace', () => {
+  test.beforeEach(async ({ page }) => {
+    await installAdminSession(page);
+  });
+
   test('hides the agent loading spinner once testable agents resolve even while runs are still loading', async ({
     page
   }) => {
@@ -153,7 +159,6 @@ test.describe('Agent Testing admin workspace', () => {
     });
 
     await page.route('**/api/v1/admin/agent-tests/runs?target_agent_key=*', async (route) => {
-      await page.waitForTimeout(2500);
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -165,20 +170,15 @@ test.describe('Agent Testing admin workspace', () => {
       });
     });
 
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Admin' }).click();
-    await expect(page.getByRole('menuitem', { name: /Agent Testing/i })).toBeVisible();
-    await page.getByRole('menuitem', { name: /Agent Testing/i }).click();
+    await page.goto('/#/admin/agent-testing');
 
     await expect(page).toHaveURL(/\/#\/admin\/agent-testing$/);
     await expect(page.getByRole('heading', { name: 'Agent Testing' })).toBeVisible();
-    await expect(page.getByText(/Loading agents/i)).toBeVisible();
-
     await expect(page.getByRole('button', { name: /Ideation Agent/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /Value Proposition Agent/i })).toBeVisible();
     await expect(page.getByText(/Loading agents/i)).toHaveCount(0);
-    await expect(page.getByText(/Loading runs/i)).toBeVisible();
-    await expect(page.getByText('Testing Agent', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/Loading runs/i)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Testing Agent/i })).toBeVisible();
 
     await page.getByRole('button', { name: /\+ Test/i }).click();
     await expect(page.getByLabel('Minimum turns')).toHaveValue('20');

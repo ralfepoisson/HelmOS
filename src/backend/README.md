@@ -61,8 +61,9 @@ src/backend/
    The gateway is intended to serve `http://127.0.0.1:8000` in local development.
    The Angular webapp dev server proxies `/api/v1` traffic to this process.
    In local development the FastAPI runtime still uses
-   `HELMOS_DATABASE_URL` for orchestration persistence tables such as sessions,
-   runs, checkpoints, and audit history.
+   `HELMOS_DATABASE_URL` for orchestration persistence tables such as
+   `gateway_sessions`, `gateway_agent_runs`, `gateway_agent_checkpoints`, and
+   `gateway_audit_logs`.
    The specialist agent registry is resolved separately and prefers the repo-root
    Prisma `DATABASE_URL` when it is present, so the FastAPI runtime and Node
    control plane share agent definitions and prompt configs without forcing both
@@ -115,4 +116,19 @@ but a healthy local stack should go through the Angular proxy first.
 - Run one refinement pass locally with `npm run idea-refinement:run`. Set `IDEA_REFINEMENT_BATCH_SIZE=<n>` to process a small batch, `IDEA_REFINEMENT_RETRY_FAILED=true` to retry failed proto-ideas, and `IDEA_REFINEMENT_PROTO_IDEA_ID=<uuid>` to target one proto-idea directly.
 - Background prospecting runtime tick failures are now emitted to stderr instead of being swallowed, so database or infrastructure outages remain observable between automation runs.
 - The gateway uses separate runtime and registry database connections in local development: runtime writes stay on `HELMOS_DATABASE_URL`, while registry reads can point at the shared Prisma `DATABASE_URL`.
-- Alembic is declared as a dependency and the model layout is migration-friendly, but migrations are not generated in this first pass.
+- Gateway-owned runtime tables are prefixed with `gateway_` so the FastAPI orchestration schema cannot collide with the Node/Prisma control-plane tables that already exist in the shared Postgres database.
+- Alembic owns future gateway schema changes; revision `20260720_0001` is the
+  metadata-only baseline for the already-restored tables.
+- FastAPI exposes dependency-independent liveness at `GET /api/v1/health` and
+  dependency-aware readiness at `GET /api/v1/ready`. Readiness checks the
+  runtime database, registry database, and LiteLLM proxy.
+- Production requires explicit `helmos` schema selection for the gateway
+  runtime, registry, and Prisma URLs. Startup validates those connections and
+  never creates tables or extensions. The obsolete historical gateway tables
+  in `public` are not runtime targets.
+- The restored gateway tables predate Alembic. Validate their inventory, then
+  stamp revision `20260720_0001`; do not run the baseline as a table-creation
+  mechanism. All subsequent gateway schema changes must use Alembic revisions.
+- Set `HELMOS_IDEA_FOUNDRY_SCHEDULER_MODE=external` when systemd owns the
+  Idea Foundry timer. Production defaults to this safe mode; local development
+  defaults to `in_process`.

@@ -17,17 +17,23 @@ from app.workers.agent_test_tasks import run_agent_test_worker
 async def lifespan(app: FastAPI):
     settings = get_settings()
     configure_logging(settings.log_level)
-    database = DatabaseManager(settings)
+    database = DatabaseManager(settings, expected_schema=settings.runtime_database_schema)
     registry_database = (
         database
         if settings.registry_database_url == settings.database_url
-        else DatabaseManager(settings, database_url_override=settings.registry_database_url)
+        else DatabaseManager(
+            settings,
+            database_url_override=settings.registry_database_url,
+            expected_schema=settings.registry_database_schema,
+        )
     )
     app.state.settings = settings
     app.state.database = database
     app.state.registry_database = registry_database
     app.state.agent_test_control_events = {}
     await database.initialize()
+    if registry_database is not database:
+        await registry_database.initialize()
     agent_test_worker_stop = asyncio.Event()
     agent_test_worker_task = None
     if settings.agent_test_worker_enabled:

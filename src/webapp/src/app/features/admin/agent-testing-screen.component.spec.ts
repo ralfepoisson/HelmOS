@@ -292,11 +292,26 @@ describe('AgentTestingScreenComponent', () => {
     }).compileComponents();
   });
 
+  async function waitForInitialLoad(
+    fixture: ReturnType<typeof TestBed.createComponent<AgentTestingScreenComponent>>
+  ) {
+    await vi.waitFor(() => {
+      const state = fixture.componentInstance as unknown as {
+        fixtures: unknown[];
+        runs: unknown[];
+        selectedAgentKey: string | null;
+      };
+      expect(state.selectedAgentKey).toBe('ideation');
+      expect(state.fixtures).toHaveLength(2);
+      expect(state.runs).toHaveLength(1);
+    });
+    fixture.detectChanges();
+  }
+
   it('opens run detail sections in modals instead of inline cards', async () => {
     const fixture = TestBed.createComponent(AgentTestingScreenComponent);
     fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    await waitForInitialLoad(fixture);
 
     await (fixture.componentInstance as unknown as { selectRun: (runId: string) => Promise<void> }).selectRun('run-1');
     fixture.detectChanges();
@@ -384,8 +399,7 @@ describe('AgentTestingScreenComponent', () => {
   it('renders compact run rows with timestamps and verdict indicators', async () => {
     const fixture = TestBed.createComponent(AgentTestingScreenComponent);
     fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    await waitForInitialLoad(fixture);
 
     const host = fixture.nativeElement as HTMLElement;
     const runCard = host.querySelector('.run-card') as HTMLElement | null;
@@ -432,10 +446,14 @@ describe('AgentTestingScreenComponent', () => {
 
     const fixture = TestBed.createComponent(AgentTestingScreenComponent);
     fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    await waitForInitialLoad(fixture);
 
-    (fixture.componentInstance as unknown as { openNewRunModal: () => void }).openNewRunModal();
+    const openButton = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button')
+    ).find((button) => button.textContent?.includes('+ Test'));
+    expect(openButton).toBeTruthy();
+    openButton?.click();
+    await fixture.whenStable();
     fixture.detectChanges();
 
     const minInput = fixture.debugElement.query(By.css('input[name="newRunMinTurns"]')).nativeElement as HTMLInputElement;

@@ -1,0 +1,98 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Retained HelmOS ECR repositories and least-privilege EC2 pull/secret access.
+
+Parameters:
+  HostRoleName:
+    Type: String
+    Default: personal-projects-consolidation-host
+  AllowedSecretArns:
+    Type: CommaDelimitedList
+    Description: Exact HelmOS Secrets Manager ARNs required by the host secret loader.
+  ImageTagMutability:
+    Type: String
+    Default: IMMUTABLE
+    AllowedValues:
+      - IMMUTABLE
+      - MUTABLE
+    Description: Use MUTABLE only during import to match the current repositories, then update to IMMUTABLE.
+
+Resources:
+  NodeApiRepository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: helmos/prod/node-api
+      ImageTagMutability: !Ref ImageTagMutability
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Retain the newest 20 immutable Git releases","selection":{"tagStatus":"tagged","tagPrefixList":["git-"],"countType":"imageCountMoreThan","countNumber":20},"action":{"type":"expire"}},{"rulePriority":2,"description":"Expire untagged images after seven days","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":7},"action":{"type":"expire"}}]}'
+
+  AgentGatewayRepository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: helmos/prod/agent-gateway
+      ImageTagMutability: !Ref ImageTagMutability
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Retain the newest 20 immutable Git releases","selection":{"tagStatus":"tagged","tagPrefixList":["git-"],"countType":"imageCountMoreThan","countNumber":20},"action":{"type":"expire"}},{"rulePriority":2,"description":"Expire untagged images after seven days","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":7},"action":{"type":"expire"}}]}'
+
+  LiteLlmRepository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: helmos/prod/litellm
+      ImageTagMutability: !Ref ImageTagMutability
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Retain the newest 20 immutable Git releases","selection":{"tagStatus":"tagged","tagPrefixList":["git-"],"countType":"imageCountMoreThan","countNumber":20},"action":{"type":"expire"}},{"rulePriority":2,"description":"Expire untagged images after seven days","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":7},"action":{"type":"expire"}}]}'
+
+  HelmOsHostAccessPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: helmos-ecr-pull-and-secrets
+      Roles:
+        - !Ref HostRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EcrAuthorization
+            Effect: Allow
+            Action:
+              - ecr:GetAuthorizationToken
+            Resource: "*"
+          - Sid: PullHelmOsImages
+            Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:GetDownloadUrlForLayer
+              - ecr:BatchGetImage
+            Resource:
+              - !GetAtt NodeApiRepository.Arn
+              - !GetAtt AgentGatewayRepository.Arn
+              - !GetAtt LiteLlmRepository.Arn
+          - Sid: ReadNamedHelmOsSecrets
+            Effect: Allow
+            Action:
+              - secretsmanager:GetSecretValue
+            Resource: !Ref AllowedSecretArns
+
+Outputs:
+  NodeApiRepositoryArn:
+    Value: !GetAtt NodeApiRepository.Arn
+  AgentGatewayRepositoryArn:
+    Value: !GetAtt AgentGatewayRepository.Arn
+  LiteLlmRepositoryArn:
+    Value: !GetAtt LiteLlmRepository.Arn

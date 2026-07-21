@@ -193,6 +193,10 @@ function createAgentGatewayClient({
   }
 
   return {
+    async healthCheck() {
+      return requestJson("/health");
+    },
+
     async getAdminSnapshot() {
       const checkedAt = new Date().toISOString();
 

@@ -111,9 +111,9 @@ package "Tool Layer" {
 package "Data Layer" {
   [Gateway Runtime PostgreSQL]
   [Shared Registry PostgreSQL]
+  [Historical Public Gateway Tables]
   [pgvector]
-  [Redis]
-  [Object Storage]
+  [Durable Knowledge Base Files]
 }
 
 package "AgentOps & Observability" {
@@ -125,22 +125,25 @@ package "AgentOps & Observability" {
   [Conceptual Tools Registry]
 }
 
-package "AWS Production Deployment" {
+package "Consolidated EC2 Production" {
   [Route 53]
   [ACM]
+  [AWS WAF]
   [CloudFront]
   [S3 Website Bucket]
   [Marketing Site Files]
   [Strategy App Files (/app)]
-  [Application Load Balancer]
-  [EventBridge Schedule]
-  [ECS Fargate - Node API]
-  [ECS Fargate - Agent Gateway]
-  [ECS Fargate - LiteLLM]
+  [Shared Application Load Balancer]
+  [Apache :8080]
+  [Docker Compose - Node API]
+  [Docker Compose - Agent Gateway]
+  [Docker Compose - LiteLLM]
+  [Systemd Idea Foundry Timer]
+  [Immutable Release Manager]
+  [PostgreSQL 18.4 Container]
   [ECR]
-  [RDS PostgreSQL]
-  [ElastiCache Redis]
-  [S3 Artifact Bucket]
+  [Secrets Manager]
+  [Backed-up /srv Storage]
 }
 
 [Marketing Website] --> [CloudFront] : helm-os.ai and www.helm-os.ai
@@ -178,7 +181,7 @@ package "AWS Production Deployment" {
 [Node Control Plane API] --> [Audit Logs] : persist gateway request traces, raw LLM output, and parsed JSON output for agent-driven workflows
 [Node Control Plane API] --> [Prospecting Runtime Scheduler] : start hourly prospecting runtime loop
 [Node Control Plane API] --> [Idea Foundry Pipeline Schedule Runtime] : start persisted Idea Foundry pipeline schedule loop
-[EventBridge Schedule] --> [Idea Foundry Schedule Pass CLI] : launch periodic catch-up ECS task
+[Systemd Idea Foundry Timer] --> [Idea Foundry Schedule Pass CLI] : non-overlapping flock-protected one-shot with bounded runtime
 [Idea Foundry Schedule Pass CLI] --> [Idea Foundry Pipeline Schedule Runtime] : execute one due-schedule catch-up pass without the long-lived server
 [Node Control Plane API] --> [Idea Foundry Pipeline Executor] : start and track backend-owned ordered stage execution across the pipeline
 [Node Control Plane API] --> [Idea Foundry Scaffolding Bootstrap] : repair specialist agents, prompt configs, and default prospecting state
@@ -316,8 +319,7 @@ package "AWS Production Deployment" {
 [State & Checkpoint Manager] --> [Gateway Runtime PostgreSQL]
 [Retrieval Adapter] --> [pgvector]
 [Support Log Analysis Service] --> [Shared Registry PostgreSQL]
-[Workflow Graph Engine] --> [Redis]
-[Storage Adapter] --> [Object Storage]
+[Storage Adapter] --> [Durable Knowledge Base Files]
 
 [Workflow Graph Engine] --> [LangSmith]
 [Workflow Graph Engine] --> [OpenTelemetry]
@@ -328,7 +330,7 @@ package "AWS Production Deployment" {
 [Test Harness Service] --> [Audit Logs]
 [Test Harness Service] --> [Agent Registry]
 [Test Harness Service] --> [Prompt Registry]
-[Test Harness Service] --> [Object Storage]
+[Test Harness Service] --> [Durable Knowledge Base Files]
 [Test Harness Service] --> [Gateway Runtime PostgreSQL]
 [Fixture Registry Sync] --> [Gateway Runtime PostgreSQL]
 
@@ -337,17 +339,25 @@ package "AWS Production Deployment" {
 [CloudFront] --> [S3 Website Bucket]
 [S3 Website Bucket] --> [Marketing Site Files]
 [S3 Website Bucket] --> [Strategy App Files (/app)]
-[CloudFront] --> [Application Load Balancer] : /api and /api/v1
-[Application Load Balancer] --> [ECS Fargate - Node API]
-[Application Load Balancer] --> [ECS Fargate - Agent Gateway]
-[ECS Fargate - Node API] --> [ECS Fargate - Agent Gateway]
-[ECS Fargate - Agent Gateway] --> [ECS Fargate - LiteLLM]
-[ECS Fargate - Node API] --> [RDS PostgreSQL]
-[ECS Fargate - Agent Gateway] --> [RDS PostgreSQL]
-[ECS Fargate - Agent Gateway] --> [ElastiCache Redis]
-[ECS Fargate - Agent Gateway] --> [S3 Artifact Bucket]
-[ECR] --> [ECS Fargate - Node API]
-[ECR] --> [ECS Fargate - Agent Gateway]
-[ECR] --> [ECS Fargate - LiteLLM]
+[CloudFront] --> [Shared Application Load Balancer] : /api and /api/v1
+[AWS WAF] --> [Shared Application Load Balancer] : inspect public requests
+[Shared Application Load Balancer] --> [Apache :8080] : api.helm-os.ai host rule
+[Apache :8080] --> [Docker Compose - Agent Gateway] : /api/v1 first, loopback :8000
+[Apache :8080] --> [Docker Compose - Node API] : /api second, loopback :3001
+[Docker Compose - Node API] --> [Docker Compose - Agent Gateway] : private Compose network
+[Docker Compose - Agent Gateway] --> [Docker Compose - LiteLLM] : private Compose network
+[Docker Compose - Node API] --> [PostgreSQL 18.4 Container] : helmos schema, least-privilege role
+[Docker Compose - Agent Gateway] --> [PostgreSQL 18.4 Container] : explicit helmos runtime and registry URLs
+[PostgreSQL 18.4 Container] --> [Gateway Runtime PostgreSQL]
+[PostgreSQL 18.4 Container] --> [Shared Registry PostgreSQL]
+[PostgreSQL 18.4 Container] ..> [Historical Public Gateway Tables] : retained, not used by current runtime
+[PostgreSQL 18.4 Container] --> [pgvector] : extension installed in helmos
+[Docker Compose - Node API] --> [Durable Knowledge Base Files] : /srv/apps/helmos/data/knowledge-base
+[Backed-up /srv Storage] --> [Durable Knowledge Base Files]
+[Immutable Release Manager] --> [Docker Compose - Node API] : digest-pinned release
+[Immutable Release Manager] --> [Docker Compose - Agent Gateway] : digest-pinned release
+[Immutable Release Manager] --> [Docker Compose - LiteLLM] : digest-pinned release
+[ECR] --> [Immutable Release Manager] : host pulls immutable image digests
+[Secrets Manager] --> [Immutable Release Manager] : exact secret references only
 
 @enduml

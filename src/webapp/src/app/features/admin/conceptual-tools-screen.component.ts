@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TopNavComponent } from '../../core/layout/top-nav.component';
@@ -474,6 +474,7 @@ interface ConceptualToolDraft {
 export class ConceptualToolsScreenComponent implements OnInit {
   readonly shell = inject(WorkspaceShellService);
   private readonly service = inject(ConceptualToolsAdminService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   readonly filterOptions: Array<{ value: FilterValue; label: string }> = [
     { value: 'all', label: 'All tools' },
@@ -483,7 +484,7 @@ export class ConceptualToolsScreenComponent implements OnInit {
 
   tools: ConceptualToolRecord[] = [];
   selectedFilter: FilterValue = 'all';
-  loading = false;
+  loading = true;
   saving = false;
   message: string | null = null;
   errorMessage: string | null = null;
@@ -509,8 +510,8 @@ export class ConceptualToolsScreenComponent implements OnInit {
     return new Set(this.tools.map((tool) => tool.category)).size;
   }
 
-  ngOnInit(): void {
-    void this.loadTools();
+  async ngOnInit(): Promise<void> {
+    await this.loadTools();
   }
 
   async loadTools(): Promise<void> {
@@ -523,6 +524,7 @@ export class ConceptualToolsScreenComponent implements OnInit {
       this.errorMessage = error instanceof Error ? error.message : 'Unable to load conceptual tools.';
     } finally {
       this.loading = false;
+      this.changeDetector.detectChanges();
     }
   }
 
@@ -535,6 +537,7 @@ export class ConceptualToolsScreenComponent implements OnInit {
     this.formError = null;
     this.draft = this.createEmptyDraft();
     this.showForm = true;
+    this.changeDetector.detectChanges();
   }
 
   openEditForm(tool: ConceptualToolRecord): void {
@@ -542,6 +545,7 @@ export class ConceptualToolsScreenComponent implements OnInit {
     this.formError = null;
     this.draft = this.toDraft(tool);
     this.showForm = true;
+    this.changeDetector.detectChanges();
   }
 
   closeForm(): void {

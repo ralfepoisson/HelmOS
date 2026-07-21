@@ -1,5 +1,5 @@
 const { createApp } = require("./app/create-app");
-const { env } = require("./app/config/env");
+const { env, shouldStartIdeaFoundryScheduleRuntime } = require("./app/config/env");
 const { prisma } = require("./app/config/prisma");
 
 const app = createApp({ prisma });
@@ -13,9 +13,11 @@ knowledgeBaseRuntime?.start?.().catch((error) => {
 prospectingRuntime?.start?.().catch((error) => {
   process.stderr.write(`Prospecting runtime failed to start: ${error.message}\n`);
 });
-pipelineScheduleRuntime?.start?.().catch((error) => {
-  process.stderr.write(`Idea Foundry pipeline schedule runtime failed to start: ${error.message}\n`);
-});
+if (shouldStartIdeaFoundryScheduleRuntime()) {
+  pipelineScheduleRuntime?.start?.().catch((error) => {
+    process.stderr.write(`Idea Foundry pipeline schedule runtime failed to start: ${error.message}\n`);
+  });
+}
 
 const server = app.listen(env.port, env.host, () => {
   process.stdout.write(
