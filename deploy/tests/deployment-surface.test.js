@@ -108,6 +108,7 @@ test("marketing container serves the site and app on separate hosts", () => {
   assert.match(nginx, /server_name helm-os\.ai www\.helm-os\.ai helmos\.localhost/);
   assert.match(nginx, /server_name app\.helm-os\.ai app\.localhost/);
   assert.match(nginx, /return 308 https:\/\/app\.helm-os\.ai\//);
+  assert.match(nginx, /location = \/app\/\s*{\s*return 308 https:\/\/app\.helm-os\.ai\/;\s*}/s);
   assert.match(nginx, /return 308 https:\/\/app\.helm-os\.ai\/\$1\$is_args\$args/);
   assert.match(nginx, /location \/app\/\s*{\s*try_files \$uri \$uri\/ @legacy_app/s);
   assert.match(nginx, /location @legacy_app/);
