@@ -20,13 +20,13 @@ WORKDIR /build
 COPY src/webapp/package.json src/webapp/package-lock.json ./
 RUN npm ci
 COPY src/webapp/ ./
-RUN npm run build -- --configuration production --output-path /strategy-app --base-href /app/ \
+RUN npm run build -- --configuration production --output-path /strategy-app --base-href / \
     && printf '%s\n' \
       "window.__HELMOS_CONFIG__ = Object.assign({" \
       "  authServiceSignInUrl: 'https://auth.life-sqrd.com/'," \
       "  authServiceApplicationId: ''," \
       "  authServiceSignOutUrl: 'https://auth.life-sqrd.com/logout'," \
-      "  appBaseUrl: 'https://helm-os.ai/app/'," \
+      "  appBaseUrl: 'https://app.helm-os.ai/'," \
       "  apiBaseUrl: 'https://api.helm-os.ai'" \
       "}, window.__HELMOS_CONFIG__ || {});" \
       > /strategy-app/browser/helmos-config.js
@@ -34,7 +34,7 @@ RUN npm run build -- --configuration production --output-path /strategy-app --ba
 FROM nginxinc/nginx-unprivileged:1.29.5-alpine3.23@sha256:42a7d7f2ee23e9f5a1dcdf3647ba5c585bbd18f79e79cd817e70e8cd61c55779
 
 COPY cicd/build/marketing-site.nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build --chown=101:101 /site /usr/share/nginx/html
+COPY --from=build --chown=101:101 /site /usr/share/nginx/html/marketing
 COPY --from=strategy-app-build --chown=101:101 /strategy-app/browser /usr/share/nginx/html/app
 
 EXPOSE 8080

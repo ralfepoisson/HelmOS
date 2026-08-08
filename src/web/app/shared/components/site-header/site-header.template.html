@@ -22,9 +22,12 @@
           </li>
         </ul>
 
-        <a class="btn btn-helmos btn-helmos-sm" ng-href="{{ $ctrl.cta.href }}" ng-click="$ctrl.closeMenu()">
-          {{ $ctrl.cta.label }}
-        </a>
+        <div class="header-actions">
+          <a class="header-login" href="https://app.helm-os.ai/" target="_self" ng-click="$ctrl.closeMenu()">Login</a>
+          <a class="btn btn-helmos btn-helmos-sm" ng-href="{{ $ctrl.cta.href }}" ng-click="$ctrl.closeMenu()">
+            {{ $ctrl.cta.label }}
+          </a>
+        </div>
       </div>
     </nav>
   </div>

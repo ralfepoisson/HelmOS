@@ -152,10 +152,12 @@ capabilities.
 
 The production runtime is consolidated on the private personal-projects ARM64
 EC2 host. A shared internet-facing ALB terminates TLS and applies AWS WAF, then
-sends `helm-os.ai`, `www.helm-os.ai`, and `api.helm-os.ai` traffic to Apache on
-port 8080. Apache routes the root marketing hosts to the loopback-bound static
-web container and proxies `/api/v1` to FastAPI before broader `/api` traffic to
-Node.
+sends `helm-os.ai`, `www.helm-os.ai`, `app.helm-os.ai`, and `api.helm-os.ai`
+traffic to Apache on port 8080. Apache routes the marketing
+and app hosts to the loopback-bound static web container, where Nginx selects a
+separate document root by Host header, and proxies `/api/v1` to FastAPI before
+broader `/api` traffic to Node. The former root-host `/app/` path redirects to
+the canonical app subdomain.
 
 Docker Compose preserves four service boundaries: immutable marketing site,
 Node API, Agent Gateway, and LiteLLM. Node and FastAPI communicate over a private

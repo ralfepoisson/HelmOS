@@ -96,7 +96,7 @@ describe('readAuthConfig', () => {
       authServiceSignInUrl: 'https://auth.life-sqrd.com/',
       authServiceApplicationId: 'public-app-id',
       authServiceSignOutUrl: 'https://auth.life-sqrd.com/logout',
-      appBaseUrl: 'https://helm-os.ai/app/',
+      appBaseUrl: 'https://app.helm-os.ai/',
       apiBaseUrl: 'https://api.helm-os.ai'
     };
 
@@ -104,7 +104,7 @@ describe('readAuthConfig', () => {
       authServiceSignInUrl: 'https://auth.life-sqrd.com/',
       authServiceApplicationId: 'public-app-id',
       authServiceSignOutUrl: 'https://auth.life-sqrd.com/logout',
-      appBaseUrl: 'https://helm-os.ai/app/',
+      appBaseUrl: 'https://app.helm-os.ai/',
       apiBaseUrl: 'https://api.helm-os.ai'
     });
   });

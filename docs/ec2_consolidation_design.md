@@ -81,7 +81,9 @@ Host:
 The consolidated release now packages the existing `src/web` marketing site as
 a fourth immutable `linux/arm64` image. A non-root Nginx process serves it on
 container port 8080, published only as host loopback `127.0.0.1:8081`; Apache
-owns public routing for `helm-os.ai` and `www.helm-os.ai`. The release manifest,
+owns public routing for `helm-os.ai`, `www.helm-os.ai`, and `app.helm-os.ai`.
+Nginx serves marketing and Angular document roots by Host header and redirects
+legacy `/app/` requests to the canonical app subdomain. The release manifest,
 ECR ownership, digest validation, health gates, and rollback path include the
 fourth image. Older schema-version-1 manifests remain deployable for emergency
 application rollback and intentionally omit the marketing service.

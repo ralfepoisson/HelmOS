@@ -269,7 +269,10 @@ host: Apache fronts a hardened four-service Docker Compose stack (marketing
 site, Node API, Agent Gateway, and LiteLLM), PostgreSQL is reused through its
 private external Docker network, and releases are immutable ECR digests tied to
 a clean full Git commit. The former S3/CloudFront marketing source is packaged
-as the fourth image and served through the shared ALB after an approved cutover.
+as the fourth image and served through the shared ALB. Nginx selects content by
+host: `helm-os.ai` and `www.helm-os.ai` serve the marketing site, while
+`app.helm-os.ai` serves the Angular application. Legacy `/app/` URLs redirect to
+the app subdomain.
 Container logs use the retained `/personal-projects/helmos` CloudWatch Logs group with
 seven-day retention. Application secrets are supplied only by root-owned
 `0600` env files outside immutable release directories.

@@ -42,9 +42,11 @@ Read-only discovery on 2026-07-20 established:
   networks;
 - `litellm`, reachable only as `litellm:4000` on the private app network.
 - `marketing-site`, a non-root read-only Nginx image published only on
-  `127.0.0.1:8081`, serving the marketing site at `/`, the production Angular
-  strategy application at `/app/`, and the exact marker
-  `helmos-marketing-site ready` from `/healthz`.
+  `127.0.0.1:8081`. Host-based routing serves the marketing site at
+  `helm-os.ai`/`www.helm-os.ai` and the production Angular strategy application
+  at `app.helm-os.ai`; old `/app/` paths redirect to the app subdomain. The two
+  hosts expose distinct `/healthz` markers: `helmos-marketing-site ready` and
+  `helmos-app ready`.
 
 Each service uses `restart: unless-stopped`, an init process, explicit CPU,
 memory and PID limits, CloudWatch `awslogs`, `no-new-privileges`, and an image
@@ -114,11 +116,21 @@ it is not permission to recreate tables.
 1. `/api/v1/*` to `127.0.0.1:8000` (FastAPI);
 2. broader `/api/*` to `127.0.0.1:3001` (Node).
 
-A separate name-based vhost proxies both `helm-os.ai` and `www.helm-os.ai` to
-`127.0.0.1:8081`. The shared ALB must forward all three hostnames to Apache
+A pair of name-based vhosts proxy `helm-os.ai`/`www.helm-os.ai` and
+`app.helm-os.ai` to `127.0.0.1:8081`; Nginx uses the preserved Host header to
+select the marketing or Angular document root. The shared ALB must forward all four hostnames to Apache
 port 8080. API target health uses `/api/ready` with the `api.helm-os.ai` host;
 marketing health uses `/healthz` with the `helm-os.ai` host and must return the
-exact marker `helmos-marketing-site ready`.
+exact marker `helmos-marketing-site ready`. App validation uses `/healthz` with
+the `app.helm-os.ai` host and must return `helmos-app ready`.
+
+Before deploying a release that enables the app host, create the Route 53 alias,
+attach an ACM certificate covering `app.helm-os.ai` to the ALB listener, add the
+host to the listener rule, add `https://app.helm-os.ai` to the Node CORS origin
+allowlist, and register `https://app.helm-os.ai/#/auth/callback` with the
+authentication service. These are production writes and require separate
+approval. The release gate intentionally fails until the public app health URL
+is reachable with the expected marker.
 
 The vhost preserves the forwarded scheme, host, and client address, supports
 streaming and WebSocket upgrade, and applies reviewed upload and proxy timeouts.
@@ -154,7 +166,7 @@ The production secret-key contract is:
 Database URLs must select the `helmos` schema and the role appropriate to the
 file. Values must never appear in operator shell history or release metadata.
 The browser's non-secret production endpoints are baked into the immutable web
-image (`helm-os.ai/app`, `api.helm-os.ai`, and `auth.life-sqrd.com`) and are
+image (`app.helm-os.ai`, `api.helm-os.ai`, and `auth.life-sqrd.com`) and are
 covered by its digest; changing them requires a new release rather than a host
 file mutation.
 

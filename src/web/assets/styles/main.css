@@ -118,10 +118,17 @@ img {
   display: inline-flex;
   align-items: center;
   gap: 0.75rem;
+  color: #ffffff;
   font-family: var(--heading-font);
   font-size: 1.65rem;
   font-weight: 700;
   letter-spacing: -0.04em;
+}
+
+.brand-lockup:hover,
+.brand-lockup:focus {
+  color: #ffffff;
+  text-shadow: 0 0 20px rgba(217, 124, 255, 0.48);
 }
 
 .brand-mark {
@@ -139,6 +146,26 @@ img {
 
 .nav-link:hover,
 .nav-link:focus {
+  color: #ffffff;
+  text-shadow: 0 0 18px rgba(173, 118, 255, 0.55);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+}
+
+.header-login {
+  color: rgba(244, 235, 255, 0.9);
+  font-size: 0.98rem;
+  font-weight: 700;
+  padding: 0.65rem 0.25rem;
+  transition: color 180ms ease, text-shadow 180ms ease;
+}
+
+.header-login:hover,
+.header-login:focus {
   color: #ffffff;
   text-shadow: 0 0 18px rgba(173, 118, 255, 0.55);
 }
@@ -593,6 +620,17 @@ img {
   .helm-navbar {
     border-radius: 1.6rem;
     padding: 1rem;
+  }
+
+  .header-actions {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .header-login {
+    padding: 0.75rem 1rem;
+    text-align: center;
   }
 
   .hero-frame {

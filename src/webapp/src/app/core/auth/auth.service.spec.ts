@@ -10,7 +10,8 @@ describe('AuthService', () => {
     localStorage.clear();
     (window as typeof window & { __HELMOS_CONFIG__?: unknown }).__HELMOS_CONFIG__ = {
       authServiceSignInUrl: 'https://auth.life-sqrd.com/',
-      authServiceApplicationId: 'public-app-id'
+      authServiceApplicationId: 'public-app-id',
+      appBaseUrl: 'https://app.helm-os.ai/'
     };
 
     await TestBed.configureTestingModule({
@@ -59,7 +60,7 @@ describe('AuthService', () => {
 
     expect(navigateSpy).toHaveBeenCalledWith(
       `https://auth.life-sqrd.com/?applicationId=public-app-id&redirect=${encodeURIComponent(
-        `${window.location.origin}#/auth/callback`
+        'https://app.helm-os.ai/#/auth/callback'
       )}`
     );
   });
@@ -89,6 +90,6 @@ describe('AuthService', () => {
     expect(localStorage.getItem(AUTH_SESSION_KEY)).toBeNull();
     expect(localStorage.getItem(AUTH_RETURN_PATH_KEY)).toBeNull();
     expect(localStorage.getItem(AUTH_ERROR_KEY)).toBeNull();
-    expect(navigateSpy).toHaveBeenCalledWith(`${window.location.origin}/#/signed-out`);
+    expect(navigateSpy).toHaveBeenCalledWith('https://app.helm-os.ai/#/signed-out');
   });
 });

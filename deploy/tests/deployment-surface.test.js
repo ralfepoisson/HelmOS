@@ -98,6 +98,23 @@ test("Apache sends FastAPI paths before the broad Node route", () => {
   assert.match(apache, /ServerName helm-os\.ai/);
   assert.match(apache, /ServerAlias www\.helm-os\.ai/);
   assert.match(apache, /ProxyPass \/ http:\/\/127\.0\.0\.1:8081\//);
+  assert.match(apache, /ServerName app\.helm-os\.ai/);
+});
+
+test("marketing container serves the site and app on separate hosts", () => {
+  const nginx = read("cicd/build/marketing-site.nginx.conf");
+  const dockerfile = read("cicd/build/Dockerfile.marketing-site");
+
+  assert.match(nginx, /server_name helm-os\.ai www\.helm-os\.ai helmos\.localhost/);
+  assert.match(nginx, /server_name app\.helm-os\.ai app\.localhost/);
+  assert.match(nginx, /return 308 https:\/\/app\.helm-os\.ai\//);
+  assert.match(nginx, /return 308 https:\/\/app\.helm-os\.ai\/\$1\$is_args\$args/);
+  assert.match(nginx, /location \/app\/\s*{\s*try_files \$uri \$uri\/ @legacy_app/s);
+  assert.match(nginx, /location @legacy_app/);
+  assert.match(nginx, /root \/usr\/share\/nginx\/html\/app/);
+  assert.match(nginx, /try_files \$uri \$uri\/ \/index\.html/);
+  assert.match(dockerfile, /--base-href \/(?:\s|\\)/);
+  assert.match(dockerfile, /appBaseUrl: 'https:\/\/app\.helm-os\.ai\/'/);
 });
 
 test("Idea Foundry timer is persistent and its one-shot is locked and bounded", () => {
@@ -141,6 +158,8 @@ test("host deployment and rollback scripts are syntactically valid and enforce r
     "MARKETING_SITE_IMAGE",
     "probe_marketing http://127.0.0.1:8081/healthz",
     "probe_marketing \"$PUBLIC_MARKETING_READY_URL\"",
+    "probe_app http://127.0.0.1:8081/healthz app.helm-os.ai",
+    "probe_app \"$PUBLIC_APP_READY_URL\"",
     "validate-secret-files",
   ]) {
     assert.ok(deploy.includes(required), `missing deploy safeguard: ${required}`);

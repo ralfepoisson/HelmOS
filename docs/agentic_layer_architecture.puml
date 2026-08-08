@@ -131,7 +131,7 @@ package "Consolidated EC2 Production" {
   [AWS WAF]
   [Legacy CloudFront and S3]
   [Marketing Site Files]
-  [Strategy App Files (/app)]
+  [Strategy App Files (app.helm-os.ai)]
   [Shared Application Load Balancer]
   [Apache :8080]
   [Docker Compose - Node API]
@@ -338,14 +338,14 @@ package "Consolidated EC2 Production" {
 
 [Route 53] --> [ACM]
 [Legacy CloudFront and S3] ..> [Marketing Site Files] : former static publication path
-[Route 53] --> [Shared Application Load Balancer] : root, www, and api hostnames after cutover
+[Route 53] --> [Shared Application Load Balancer] : root, www, app, and api hostnames
 [AWS WAF] --> [Shared Application Load Balancer] : inspect public requests
-[Shared Application Load Balancer] --> [Apache :8080] : root, www, and api host rules
+[Shared Application Load Balancer] --> [Apache :8080] : root, www, app, and api host rules
 [Apache :8080] --> [Docker Compose - Agent Gateway] : /api/v1 first, loopback :8000
 [Apache :8080] --> [Docker Compose - Node API] : /api second, loopback :3001
-[Apache :8080] --> [Docker Compose - Marketing Site] : root and www, loopback :8081
+[Apache :8080] --> [Docker Compose - Marketing Site] : root, www, and app, loopback :8081
 [Docker Compose - Marketing Site] --> [Marketing Site Files] : /
-[Docker Compose - Marketing Site] --> [Strategy App Files (/app)] : /app/
+[Docker Compose - Marketing Site] --> [Strategy App Files (app.helm-os.ai)] : app Host header
 [Docker Compose - Node API] --> [Docker Compose - Agent Gateway] : private Compose network
 [Docker Compose - Agent Gateway] --> [Docker Compose - LiteLLM] : private Compose network
 [Docker Compose - Node API] --> [PostgreSQL 18.4 Container] : helmos schema, least-privilege role

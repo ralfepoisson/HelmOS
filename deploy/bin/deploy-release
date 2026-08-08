@@ -10,6 +10,7 @@ SECRETS_DIR=${HELMOS_ROOT}/secrets
 POSTGRES_CONTAINER=${POSTGRES_CONTAINER:-postgres}
 PUBLIC_READY_URL=${PUBLIC_READY_URL:-https://api.helm-os.ai/api/ready}
 PUBLIC_MARKETING_READY_URL=${PUBLIC_MARKETING_READY_URL:-https://helm-os.ai/healthz}
+PUBLIC_APP_READY_URL=${PUBLIC_APP_READY_URL:-https://app.helm-os.ai/healthz}
 HELMOS_AWSLOGS_GROUP=${HELMOS_AWSLOGS_GROUP:-/personal-projects/helmos}
 HELMOS_AWS_REGION=${HELMOS_AWS_REGION:-eu-west-1}
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -228,9 +229,20 @@ probe_marketing() {
   response=$(curl --fail --silent --show-error --max-time 20 "$url")
   [[ $response == "helmos-marketing-site ready" ]]
 }
+probe_app() {
+  local url=$1 host=${2:-} response
+  local curl_args=(--fail --silent --show-error --max-time 20)
+  if [[ -n $host ]]; then
+    curl_args+=(--header "Host: $host")
+  fi
+  response=$(curl "${curl_args[@]}" "$url")
+  [[ $response == "helmos-app ready" ]]
+}
 if [[ -n $MARKETING_SITE_IMAGE ]]; then
   probe_marketing http://127.0.0.1:8081/healthz
   probe_marketing "$PUBLIC_MARKETING_READY_URL"
+  probe_app http://127.0.0.1:8081/healthz app.helm-os.ai
+  probe_app "$PUBLIC_APP_READY_URL"
 fi
 
 ln -sfn "$release_dir" "${HELMOS_ROOT}/.current-${commit}"

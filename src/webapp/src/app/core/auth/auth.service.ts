@@ -81,7 +81,7 @@ export class AuthService {
   }
 
   redirectToSignIn(): void {
-    const callbackUrl = `${normalizeAppBaseUrl(this.config.appBaseUrl)}#/auth/callback`;
+    const callbackUrl = `${normalizeAppBaseUrl(this.config.appBaseUrl)}/#/auth/callback`;
     const signInUrl = new URL(this.config.authServiceSignInUrl);
     if (!this.config.authServiceApplicationId) {
       throw new Error('The auth service application id is not configured.');
