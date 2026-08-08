@@ -125,10 +125,18 @@ exact marker `helmos-marketing-site ready`. App validation uses `/healthz` with
 the `app.helm-os.ai` host and must return `helmos-app ready`.
 
 Before deploying a release that enables the app host, create the Route 53 alias,
-attach an ACM certificate covering `app.helm-os.ai` to the ALB listener, add the
-host to the listener rule, add `https://app.helm-os.ai` to the Node CORS origin
-allowlist, and register `https://app.helm-os.ai/#/auth/callback` with the
-authentication service. These are production writes and require separate
+attach an ACM certificate covering `app.helm-os.ai` to the ALB listener, and add
+the host to the listener rule. Append `https://app.helm-os.ai` to Node's
+`CORS_ALLOWED_ORIGINS`. Set the gateway's `HELMOS_CORS_ALLOWED_ORIGINS` to
+`https://helm-os.ai,https://www.helm-os.ai,https://app.helm-os.ai`; unlike Node,
+the gateway does not inherit the public-origin allowlist. Recreate both services
+after changing their environment files because each process reads CORS settings
+at startup.
+
+The immutable browser configuration uses authentication application
+`04adc1d7-7475-4b28-67b2-63e24308a786`. Retain its legacy redirect URIs and add
+`https://app.helm-os.ai/#/auth/callback` through the authentication service's
+supported admin interface. These are production writes and require separate
 approval. The release gate intentionally fails until the public app health URL
 is reachable with the expected marker.
 

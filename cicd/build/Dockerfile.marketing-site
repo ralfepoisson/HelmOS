@@ -24,7 +24,7 @@ RUN npm run build -- --configuration production --output-path /strategy-app --ba
     && printf '%s\n' \
       "window.__HELMOS_CONFIG__ = Object.assign({" \
       "  authServiceSignInUrl: 'https://auth.life-sqrd.com/'," \
-      "  authServiceApplicationId: ''," \
+      "  authServiceApplicationId: '04adc1d7-7475-4b28-67b2-63e24308a786'," \
       "  authServiceSignOutUrl: 'https://auth.life-sqrd.com/logout'," \
       "  appBaseUrl: 'https://app.helm-os.ai/'," \
       "  apiBaseUrl: 'https://api.helm-os.ai'" \

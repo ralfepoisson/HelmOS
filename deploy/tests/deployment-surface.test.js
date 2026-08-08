@@ -114,6 +114,10 @@ test("marketing container serves the site and app on separate hosts", () => {
   assert.match(nginx, /root \/usr\/share\/nginx\/html\/app/);
   assert.match(nginx, /try_files \$uri \$uri\/ \/index\.html/);
   assert.match(dockerfile, /--base-href \/(?:\s|\\)/);
+  assert.match(
+    dockerfile,
+    /authServiceApplicationId: '04adc1d7-7475-4b28-67b2-63e24308a786'/,
+  );
   assert.match(dockerfile, /appBaseUrl: 'https:\/\/app\.helm-os\.ai\/'/);
 });
 
