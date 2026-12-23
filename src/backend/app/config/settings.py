@@ -1,15 +1,13 @@
 """Runtime settings for the HelmOS backend."""
 
-from functools import lru_cache
 import os
+from functools import lru_cache
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import Field
-from pydantic import model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 DEFAULT_DATABASE_URL = "postgresql+psycopg://postgres:postgres@localhost:5432/helmos"
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -119,6 +117,20 @@ def resolve_registry_database_url(
     return normalized_database_url
 
 
+class OpenAIResponseOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None = None
+    max_output_tokens: int | None = Field(default=None, gt=0, strict=True)
+    temperature: float | None = Field(default=None, ge=0, le=2, strict=True)
+
+    @model_validator(mode="after")
+    def validate_sampling_options(self) -> "OpenAIResponseOptions":
+        if self.temperature is not None and self.reasoning_effort not in {None, "none"}:
+            raise ValueError("temperature requires reasoning effort to be unset or none")
+        return self
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
@@ -155,6 +167,28 @@ class Settings(BaseSettings):
     litellm_proxy_url: str = Field(default="http://localhost:4000", alias="HELMOS_LITELLM_PROXY_URL")
     litellm_api_key: str = Field(default="sk-helmos-dev", alias="HELMOS_LITELLM_API_KEY")
     litellm_timeout_seconds: float = Field(default=60.0, alias="HELMOS_LITELLM_TIMEOUT_SECONDS")
+    openai_api_key: SecretStr = Field(default=SecretStr(""), alias="HELMOS_OPENAI_API_KEY")
+    openai_timeout_seconds: float = Field(
+        default=60.0, gt=0, allow_inf_nan=False, alias="HELMOS_OPENAI_TIMEOUT_SECONDS"
+    )
+    openai_model_bindings: dict[str, str] = Field(
+        default_factory=dict, alias="HELMOS_OPENAI_MODEL_BINDINGS"
+    )
+    openai_model_options: dict[str, OpenAIResponseOptions] = Field(
+        default_factory=dict, alias="HELMOS_OPENAI_MODEL_OPTIONS"
+    )
+    openai_stream_responses: bool = Field(default=False, alias="HELMOS_OPENAI_STREAM_RESPONSES")
+    anthropic_stream_messages: bool = Field(default=False, alias="HELMOS_ANTHROPIC_STREAM_MESSAGES")
+    anthropic_api_key: SecretStr = Field(default=SecretStr(""), alias="HELMOS_ANTHROPIC_API_KEY")
+    anthropic_model_bindings: dict[str, str] = Field(
+        default_factory=dict, alias="HELMOS_ANTHROPIC_MODEL_BINDINGS"
+    )
+    anthropic_timeout_seconds: float = Field(
+        default=60.0, gt=0, allow_inf_nan=False, alias="HELMOS_ANTHROPIC_TIMEOUT_SECONDS"
+    )
+    anthropic_max_output_tokens: int = Field(
+        default=4096, gt=0, alias="HELMOS_ANTHROPIC_MAX_OUTPUT_TOKENS"
+    )
     default_model: str = Field(default="helmos-default", alias="HELMOS_DEFAULT_MODEL")
     supervisor_model: str = Field(default="helmos-supervisor", alias="HELMOS_SUPERVISOR_MODEL")
     jina_api_key: str | None = Field(default=None, alias="JINA_API_KEY")
@@ -176,6 +210,15 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def check_openai_model_options(self) -> "Settings":
+        if self.llm_gateway_provider == "openai_direct" and any(
+            not self.openai_model_bindings.get(alias, "").strip()
+            for alias in self.openai_model_options
+        ):
+            raise ValueError("OpenAI response options require a bound model alias")
+        return self
 
     @model_validator(mode="after")
     def apply_database_url_fallback(self) -> "Settings":

@@ -998,6 +998,30 @@ package "Audit" {
   }
 }
 
+note right of agent_definitions
+default_model remains a HelmOS selection.
+The direct text candidate resolves its actual provider model
+from scoped OpenAI or Anthropic runtime alias bindings.
+Direct readiness rejects overlapping bindings and checks
+effective selections of active rows against those bindings,
+including specialist defaults. Switching gateway configuration
+uses the persisted alias as-is and keeps historical audit rows intact.
+Registered output examples remain unchanged and HelmOS validates returned JSON.
+Direct native functions also require an entry in allowed_tools
+and a schema declared by the registered adapter.
+Tool identity and provider request count use the existing completion audit.
+Optional SSE requests persist the completed response and normalized usage
+through the same run audit records after verifying the created response ID. Direct success also records the
+requested and reported provider model alongside the HelmOS alias.
+Reported OpenAI usage must contain nonnegative whole counts with a consistent total.
+Malformed OpenAI payloads record a fixed failure without provider response or usage.
+Schema-mismatched direct output records a failure without provider response or usage.
+Anthropic usage includes prompt-cache input in normalized counts.
+Anthropic SSE retains the reconstructed response and cumulative usage at its terminal message delta.
+Responses above the Anthropic body limit record a failed completion.
+Direct caller cancellation adds a terminal audit event.
+end note
+
 note right of log_entries
 Stores Node control-plane operational logs, including
 agent gateway request/response traces and, for agent-driven

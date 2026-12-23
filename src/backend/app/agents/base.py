@@ -1,15 +1,15 @@
 """Base specialist agent interface."""
 
-from abc import ABC, abstractmethod
 import json
+from abc import ABC, abstractmethod
 
 import structlog
 
 from app.schemas.agent import AgentDescriptor, AgentExecutionInput, AgentExecutionOutput
 from app.services.llm_gateway import LLMGateway
+from app.services.provider_errors import DirectProviderError
 from app.services.template_renderer import TemplateRenderer
 from app.tools.registry import ToolRegistry
-
 
 logger = structlog.get_logger(__name__)
 
@@ -80,6 +80,8 @@ class SpecialistAgent(ABC):
         *,
         system_prompt: str,
         temperature: float = 0.2,
+        json_object: bool = False,
+        output_schema: dict | None = None,
     ) -> str | None:
         """Generate optional agent prose through the shared LLM gateway."""
 
@@ -88,18 +90,26 @@ class SpecialistAgent(ABC):
         model_name = execution_input.constraints.get("model")
         if not model_name:
             return None
+        tool_access = {}
+        if self.tool_registry.native_tools(self.allowed_tools):
+            tool_access = {"tool_registry": self.tool_registry, "allowed_tools": self.allowed_tools}
         try:
             return await self.llm_gateway.generate_text(
                 model=model_name,
                 system_prompt=system_prompt,
                 user_prompt=self.build_prompt(execution_input),
                 temperature=temperature,
+                json_object=json_object,
+                output_schema=output_schema,
+                **tool_access,
                 metadata={
                     "agent_key": self.descriptor.key,
                     "run_id": execution_input.run_id,
                     "session_id": execution_input.session_id,
                 },
             )
+        except DirectProviderError:
+            raise
         except Exception as exc:
             logger.warning(
                 "agent.llm_gateway_fallback",

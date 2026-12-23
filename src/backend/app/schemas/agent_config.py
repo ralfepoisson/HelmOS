@@ -41,6 +41,7 @@ class AgentRuntimeConfig(BaseModel):
     maxSteps: int | None = None
     timeoutSeconds: int | None = None
     promptSections: PromptSectionsConfig | None = None
+    openaiStrictOutputSchema: dict | None = None
     toolPermissions: list[ToolPermissionConfig] = Field(default_factory=list)
     temperature: float = 0.2
     artifact_kind: str | None = None

@@ -17,6 +17,13 @@ class ToolRegistry:
     def list_tools(self) -> list[dict]:
         return [adapter.describe() for adapter in self._adapters.values()]
 
+    def native_tools(self, allowed_tools: list[str]) -> list[dict]:
+        return [
+            {**adapter.describe(), "parameters": adapter.native_input_schema}
+            for adapter in self._adapters.values()
+            if adapter.name in allowed_tools and adapter.native_input_schema is not None
+        ]
+
     async def invoke(self, allowed_tools: list[str], invocation: ToolInvocation) -> ToolResult:
         if invocation.tool_name not in allowed_tools:
             raise PermissionError(

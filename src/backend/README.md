@@ -83,6 +83,200 @@ src/backend/
    docker compose -f docker-compose.litellm.yml up -d
    ```
 
+## Isolated direct provider transports
+
+The existing default is `HELMOS_LLM_GATEWAY_PROVIDER=litellm_proxy`. An
+isolated candidate can select `openai_direct`, provide a scoped
+`HELMOS_OPENAI_API_KEY` through protected configuration, and set
+`HELMOS_OPENAI_MODEL_BINDINGS` to a JSON object mapping HelmOS aliases to
+explicit OpenAI model IDs. With an OpenAI-only configuration, readiness checks
+the key and bindings for the default and supervisor models and each active
+registry agent’s effective specialist selection. An active research agent with
+no explicit model requires the `helmos-research` binding. It reads the configured
+registry database and makes no provider request. Per-run overrides still require
+a binding at dispatch.
+
+Unset `OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID`, and `OPENAI_PROJECT_ID` in the
+gateway process when selecting direct mode. The OpenAI client can inherit these
+settings from its environment. Direct readiness and completion reject them before
+provider contact so credentials and billing stay scoped to the HelmOS key.
+
+The direct transport sends text to the official Responses endpoint,
+disables API response storage and SDK retries, and uses the independent
+`HELMOS_OPENAI_TIMEOUT_SECONDS` setting. It omits Chat Completions sampling
+parameters. Unbound models, provider errors, and responses without
+completed text fail the direct execution visibly. The text transport also
+rejects refusals and unsupported output items, including function calls,
+even if the response contains text. A response marked completed still fails if
+one of its messages is explicitly incomplete or in progress. This applies to
+streamed and non-streamed responses. Existing run logs still
+record the HelmOS alias, actual provider request, raw response, and
+normalized token counts. Successful direct calls also record
+`requested_provider_model` and `reported_provider_model` alongside usage so
+a returned model revision stays distinct from the configured binding. A
+missing provider field remains null and carries no inferred model identity.
+
+Registered agents expecting an object request Responses JSON object mode on the
+initial call and the existing correction call. Direct Responses validates the
+JSON object before recording completion and usage. Duplicate keys, nonfinite
+values and non-object output fail the request. HelmOS checks the returned object
+against each registered prompt contract. These stored examples allow extra
+keys and can contain open-ended arrays, so the candidate preserves their validation
+rules. Direct native functions are available for registered, approved local tools.
+Live provider verification remains open.
+
+A registered structured agent can opt in to provider-enforced JSON Schema via
+`openaiStrictOutputSchema` in its runtime configuration. Keep its JSON output
+example and existing application validation. Supply an OpenAI-supported object
+schema, including all required properties and `additionalProperties: false`
+on each object. Both the initial request and the existing correction use the
+same strict schema. Agents without the opt-in still use JSON object mode.
+
+Set `HELMOS_OPENAI_STREAM_RESPONSES=true`
+to consume Responses server-sent events in direct mode. The gateway returns the
+terminal completed response through the existing text and usage contract after
+the bounded stream ends. One creation event must precede streamed output and
+identify the same response as completion. Output before creation, invalid
+response identity and events after completion fail the run before usage or
+success is recorded. Stream errors and disconnects before completion also fail
+visibly. For either response mode, malformed provider payloads fail with
+a fixed audit message before text or usage is recorded. Caller cancellation
+closes the in-flight request and keeps cancellation visible as a terminal audit
+event. The option defaults to false.
+
+`HELMOS_OPENAI_TIMEOUT_SECONDS` bounds each direct request from connection
+through the terminal response, including streaming requests that continue to
+receive partial data. Expiry closes the request and records a failed
+completion without replay. Direct mode requires explicit model IDs. Restore the proxy selection for rollback. The mode
+changes no database schema, persisted selections, or production topology.
+Set `HELMOS_OPENAI_MODEL_OPTIONS` to an optional JSON object keyed by bound
+HelmOS alias, for example
+`{"helmos-supervisor":{"reasoning_effort":"high","max_output_tokens":2048}}`.
+Choose the effort supported by that alias's exact model. For models that
+support sampling, set `temperature` explicitly on the alias, for example
+`{"helmos-default":{"temperature":0.2}}`. Values from 0 to 2 are accepted.
+An explicit reasoning effort other than `none` is incompatible with temperature.
+When reasoning effort is omitted, confirm the bound model's default supports
+sampling. The agent's per-call temperature continues to apply to the proxy.
+The output cap
+includes visible text and reasoning tokens for each request. An exhausted
+response fails under the existing incomplete-response handling. Unconfigured
+aliases use provider defaults. Both initial generation and any structured
+correction use the same alias options. The LiteLLM proxy retains its own
+settings.
+The runtime log, persisted audit and run trace record the temperature actually
+sent with the request. An omitted temperature appears as null in the audit.
+
+See the [OpenAI Responses migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses).
+
+### Anthropic Messages research route
+
+The direct candidate can keep the existing research alias on Claude while default
+and supervisor calls use OpenAI. With `HELMOS_LLM_GATEWAY_PROVIDER=openai_direct`,
+set `HELMOS_ANTHROPIC_MODEL_BINDINGS` to a separate JSON mapping, for example
+`{"helmos-research":"claude-sonnet-4-5-20250929"}`. Keep that alias out of the
+OpenAI map and supply a HelmOS-scoped `HELMOS_ANTHROPIC_API_KEY` through protected
+configuration. Mixed readiness reports `direct_provider_configuration` and
+checks alias coverage, conflicting bindings, and provider credentials before
+marking the process ready. It contacts only the configured databases.
+
+The gateway sends the selected alias to the native Claude Messages API. It uses
+the agent's temperature and the independently configured
+`HELMOS_ANTHROPIC_MAX_OUTPUT_TOKENS` and `HELMOS_ANTHROPIC_TIMEOUT_SECONDS`.
+The timeout bounds the complete response. The gateway requests an uncompressed
+response and stops reading if the body exceeds 4 MiB. Requests use the fixed HTTPS endpoint
+without ambient proxy settings, redirects, automatic retries or provider
+fallback. End-of-turn text and usage enter the existing audit and run trace.
+Normalized prompt usage includes cache hits and cache writes. The raw response
+retains separate billing counters and records the provider's model attribution.
+Auth failures, timeouts, truncated or refused responses, tool output and
+cancellation remain visible as terminal outcomes.
+
+Messages use a single JSON response by default. Set
+`HELMOS_ANTHROPIC_STREAM_MESSAGES=true` to use Anthropic server-sent events.
+The direct gateway validates event order and supported text blocks, requires a
+stop reason and a final `message_stop`, and applies the same whole-request
+timeout and 4 MiB limit. It records only the reconstructed terminal response
+and its cumulative usage. The terminal delta must carry an output-token count.
+Invalid or decreasing token counters fail the stream before audit success.
+Incomplete streams or frames, upstream error events,
+unsupported content and events after the terminal stop fail the run without
+persisting partial text.
+
+Registered JSON object output remains prompt-guided and checked by the existing
+application validator. An Anthropic alias sends an explicit JSON schema through
+Messages [`output_config.format`](https://platform.claude.com/docs/en/build-with-claude/structured-outputs).
+The bound model must support structured outputs. For either response mode, the
+gateway requires a completed text response containing a valid JSON object before
+reporting success. It rejects non-JSON numeric literals such as `NaN` and
+`Infinity`. Bedrock requires separate qualification.
+Rollback selects `litellm_proxy` in the previous versioned gateway
+configuration, restoring the prior route for every alias without changing
+saved model choices or historical audit rows.
+
+Both direct transports validate JSON objects against the requested schema before
+recording a successful completion. Internal schema references are resolved locally.
+An invalid schema, unavailable reference or mismatched response records a sanitized
+failure and contributes no completion output or usage payload to that run's audit.
+
+### Native tool execution
+
+Direct OpenAI Responses and Anthropic Messages advertise only tools that have an
+explicit native input schema and appear in the database-registered agent's
+`allowed_tools`. The current capability is `calculate_percentage`, a bounded
+local calculation with no network or data access. Existing external and
+placeholder adapters remain on their previous dispatch paths. The advertised
+schema and the adapter both validate arguments. Model output cannot select the
+actor or expand the allowlist.
+
+The gateway accepts one function execution and sends its result in one follow-up
+provider request, under the same total deadline and output token limits. The
+follow-up cannot invoke another function. OpenAI continuations retain
+`store=false` and replay provider reasoning and call items locally. Messages
+continuations pass the tool result in the next user message. The same rules
+apply to streaming and non-streaming requests. The existing completion audit
+records the selected native tool, provider-request count and combined validated
+usage if both replies report it.
+
+The bounded acceptance campaign must use a dedicated development provider
+credential, an approved model and spend limit, and synthetic records on the
+verified split-store mapping. Keep the original scheduler inactive and unset any
+live credentials or routes for the isolated process. Configure a plain-output
+agent for this campaign to avoid a structured repair call, and require a hard
+cap of two provider requests for the entire scheduled occurrence. Keep genuine
+provider and persisted scheduler verification as separate evidence from HTTP
+contract tests.
+
+### Persisted model selections and rollback
+
+The direct-mode migration switches the runtime bindings for the existing
+HelmOS aliases. Reuse `helmos-default`, `helmos-supervisor`, and
+`helmos-research` in persisted model selections. Create a versioned gateway
+configuration that maps each configured alias to one provider and an explicit
+model ID. Before activation, compare the effective aliases of active agents
+and scheduled callers with the proposed bindings. A raw provider model ID in a
+persisted override requires an explicit matching alias binding or a separately
+reviewed data update.
+
+Rehearse the switch on an isolated restore of the active `helmos` schema.
+Compare restored table counts to the source receipt and capture a data and
+sequence digest before testing. Start the prior proxy selection, start the
+candidate direct selection, reapply it, and restore the prior selection.
+Check the readiness response and selected dependency after each start. Remove
+one required alias in a separate negative run and expect readiness HTTP 503.
+Check the original data and sequence digest after rollback. This qualifies
+configuration selection and database preservation. Real provider completions
+and a scheduled run with a disposable owner require separate evidence.
+
+The provider envelope and schema-bound response reject duplicate object keys and
+non-JSON numeric constants before a completion can be recorded.
+When OpenAI reports usage, the input, output and total counts must be
+nonnegative integers and the total must equal input plus output. A malformed
+usage record fails the completion before success or billing counts are recorded.
+
+See the [Claude Messages API](https://platform.claude.com/docs/en/api/messages/create)
+and [Claude stop reasons](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons).
+
 ## Frontend integration
 
 During local product development, the Angular app uses

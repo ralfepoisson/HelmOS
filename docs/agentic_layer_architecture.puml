@@ -338,4 +338,23 @@ package "AWS Production Deployment" {
 [ECR] --> [ECS Fargate - Agent Gateway]
 [ECR] --> [ECS Fargate - LiteLLM]
 
+
+package "Model Provider Integrations" {
+  [LLM Gateway]
+  [Native Tool Registry]
+  [OpenAI Responses API]
+  [Anthropic Messages API]
+}
+
+[Agent Gateway API (FastAPI)] --> [LLM Gateway] : persisted or default HelmOS alias
+[LLM Gateway] --> [Native Tool Registry] : registered allowlist and validated local tools
+[LLM Gateway] ..> [OpenAI Responses API] : opt-in, terminal text or streaming
+[LLM Gateway] ..> [Anthropic Messages API] : opt-in, terminal text or streaming
+note right of [LLM Gateway]
+  LiteLLM remains the default transport.
+  Direct readiness checks active aliases and configuration without provider requests.
+  Registered structured responses must match the requested schema.
+  At most one allowlisted local function and one continuation are permitted.
+end note
+
 @enduml

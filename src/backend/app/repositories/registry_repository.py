@@ -29,6 +29,14 @@ class RegistryRepository(SQLAlchemyRepository):
         )
         return list(result.scalars().all())
 
+    async def list_active_model_selections(self) -> list[tuple[str, str | None]]:
+        """Read active agent keys and their optional explicit model selections."""
+        result = await self.session.execute(
+            select(AgentDefinition.key, AgentDefinition.default_model)
+            .where(AgentDefinition.active.is_(True))
+        )
+        return [(key, model) for key, model in result.all()]
+
     async def get_agent_definition(self, key: str) -> AgentDefinition | None:
         result = await self.session.execute(select(AgentDefinition).where(AgentDefinition.key == key))
         return result.scalar_one_or_none()

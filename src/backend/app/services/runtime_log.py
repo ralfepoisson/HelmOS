@@ -140,7 +140,7 @@ async def persist_runtime_log(
             "runtime_log.persist_failed",
             level=_normalize_level(level),
             scope=_normalize_text(scope, "agentic-layer", 120),
-            event=_normalize_text(event, "runtime_log", 120),
+            log_event=_normalize_text(event, "runtime_log", 120),
             message_preview=(message or event or "runtime_log")[:500],
             context_preview=safe_context,
             full_context=full_context,

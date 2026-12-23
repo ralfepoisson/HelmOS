@@ -1,6 +1,7 @@
 """Generic database-backed specialist agent."""
 
 import json
+
 import structlog
 
 from app.agents.base import SpecialistAgent
@@ -11,7 +12,6 @@ from app.schemas.agent import (
     ArtifactPayload,
 )
 from app.schemas.agent_config import AgentRuntimeConfig
-
 
 logger = structlog.get_logger(__name__)
 
@@ -464,6 +464,8 @@ class GenericSpecialistAgent(SpecialistAgent):
             model=model_name,
             system_prompt=system_prompt,
             temperature=float(self.config.temperature),
+            json_object=True,
+            output_schema=self.config.openaiStrictOutputSchema,
             user_prompt=(
                 "The previous response did not conform to the required structured JSON output.\n\n"
                 "Original request sent to the model:\n"
@@ -548,19 +550,23 @@ class GenericSpecialistAgent(SpecialistAgent):
 
     async def execute(self, execution_input: AgentExecutionInput) -> AgentExecutionOutput:
         user_prompt = self.build_prompt(execution_input)
+        expects_object = (
+            self.descriptor.key in {"ideation", "value_proposition"}
+            or self._expected_output_schema() is not None
+        )
         llm_output = await self.generate_text(
             execution_input,
             system_prompt=self.system_prompt,
             temperature=float(self.config.temperature),
+            json_object=expects_object,
+            output_schema=self.config.openaiStrictOutputSchema if expects_object else None,
         )
         llm_error = None
         if isinstance(llm_output, str) and llm_output.startswith("[llm_unavailable] "):
             llm_error = llm_output.removeprefix("[llm_unavailable] ").strip()
             llm_output = None
         structured_output = None
-        if llm_output and (
-            self.descriptor.key in {"ideation", "value_proposition"} or self._expected_output_schema() is not None
-        ):
+        if llm_output and expects_object:
             structured_output, llm_output = await self._coerce_structured_output(
                 execution_input=execution_input,
                 system_prompt=self.system_prompt,
@@ -586,7 +592,7 @@ class GenericSpecialistAgent(SpecialistAgent):
         )
         notes = [
             "Runtime agent loaded from database registration.",
-            "LLM output requested through LiteLLM proxy."
+            "LLM output requested through the configured provider."
             if llm_output
             else "Using deterministic fallback output.",
             f"LLM gateway fallback reason: {llm_error}" if llm_error else None,

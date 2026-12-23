@@ -34,6 +34,12 @@ class DatabaseManager:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.run_sync(Base.metadata.create_all)
 
+    async def check_connection(self) -> None:
+        """Check database connectivity without mutating the database."""
+
+        async with self.engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+
     async def dispose(self) -> None:
         """Dispose the engine cleanly."""
 

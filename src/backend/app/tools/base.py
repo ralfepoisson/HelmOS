@@ -30,6 +30,7 @@ class ToolAdapter(ABC):
 
     name: str
     description: str
+    native_input_schema: dict | None = None
 
     @abstractmethod
     async def invoke(self, invocation: ToolInvocation) -> ToolResult:

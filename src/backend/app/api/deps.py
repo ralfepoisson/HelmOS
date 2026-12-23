@@ -18,7 +18,7 @@ from app.repositories.registry_repository import RegistryRepository
 from app.repositories.run_repository import RunRepository
 from app.repositories.session_repository import SessionRepository
 from app.services.document_export import DocumentExportService
-from app.services.llm_gateway import LLMGateway
+from app.services.llm_gateway import OPENAI_API_URL, OPENAI_DIRECT, LLMGateway
 from app.services.model_router import ModelRouter
 from app.services.normalizer import StructuredOutputNormalizer
 from app.services.policy import PolicyGuardrailService
@@ -27,6 +27,7 @@ from app.services.template_renderer import TemplateRenderer
 from app.tools.adapters import (
     CommunicationsAdapter,
     LogAnalysisAdapter,
+    PercentageAdapter,
     RetrievalAdapter,
     StorageAdapter,
     WebSearchAdapter,
@@ -64,6 +65,7 @@ def build_tool_registry() -> ToolRegistry:
             RetrievalAdapter(),
             StorageAdapter(),
             LogAnalysisAdapter(),
+            PercentageAdapter(),
             CommunicationsAdapter(),
         ]
     )
@@ -72,6 +74,21 @@ def build_tool_registry() -> ToolRegistry:
 def build_llm_gateway(settings: Settings) -> LLMGateway:
     """Build the shared LLM gateway client."""
 
+    if settings.llm_gateway_provider == OPENAI_DIRECT:
+        return LLMGateway(
+            provider=OPENAI_DIRECT,
+            base_url=OPENAI_API_URL,
+            api_key=settings.openai_api_key.get_secret_value(),
+            timeout_seconds=settings.openai_timeout_seconds,
+            model_bindings=settings.openai_model_bindings,
+            model_options=settings.openai_model_options,
+            stream_responses=settings.openai_stream_responses,
+            anthropic_stream_messages=settings.anthropic_stream_messages,
+            anthropic_api_key=settings.anthropic_api_key.get_secret_value(),
+            anthropic_model_bindings=settings.anthropic_model_bindings,
+            anthropic_timeout_seconds=settings.anthropic_timeout_seconds,
+            anthropic_max_output_tokens=settings.anthropic_max_output_tokens,
+        )
     return LLMGateway(
         provider=settings.llm_gateway_provider,
         base_url=settings.litellm_proxy_url,

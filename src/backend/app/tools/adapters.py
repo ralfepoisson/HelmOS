@@ -6,6 +6,7 @@ import re
 from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.tools.base import ToolAdapter, ToolInvocation, ToolResult
 
@@ -297,4 +298,25 @@ class CommunicationsAdapter(ToolAdapter):
                 "note": "TODO: connect email/calendar integrations behind policy checks.",
             },
             message="Communications placeholder executed.",
+        )
+
+
+class PercentageInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    part: float = Field(ge=-1_000_000_000, le=1_000_000_000)
+    whole: float = Field(ge=0.000001, le=1_000_000_000)
+
+
+class PercentageAdapter(ToolAdapter):
+    name = "calculate_percentage"
+    description = "Calculate what percentage the part is of a positive whole."
+    native_input_schema = PercentageInput.model_json_schema()
+
+    async def invoke(self, invocation: ToolInvocation) -> ToolResult:
+        values = PercentageInput.model_validate(invocation.payload)
+        return ToolResult(
+            tool_name=self.name,
+            action=invocation.action,
+            success=True,
+            payload={"percentage": 100 * values.part / values.whole},
         )
